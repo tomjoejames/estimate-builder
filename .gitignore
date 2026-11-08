@@ -1,0 +1,17 @@
+# Business data — never in the repository.
+data/*
+!data/inventory.json
+*backup*.json
+before-restore-*.json
+*.corrupt-*
+samples/
+
+# Built output (re-made by `node build.js` / `node build-web.js`).
+dist/
+web-dist/
+
+# Tools and OS.
+.firebase/
+.claude/
+node_modules/
+.DS_Store

@@ -1,0 +1,14 @@
+{
+  "name": "estimate-builder",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Web app to create and edit Creative Event Organizers estimate documents (.docx)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "build": "node build.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

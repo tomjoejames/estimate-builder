@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Estimates">
+<title>Estimate Builder</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-view="jobs">
+
+<header class="topbar">
+  <div class="brand">
+    <strong>Estimate Builder</strong>
+    <span>Creative Event Organizers</span>
+  </div>
+
+  <nav class="tabs" id="tabs">
+    <button type="button" class="tab is-active" data-view="jobs">Jobs</button>
+    <button type="button" class="tab" data-view="editor">Write<span class="long"> document</span></button>
+    <button type="button" class="tab" data-view="calendar">Calendar</button>
+    <button type="button" class="tab" data-view="payments">Payments</button>
+    <span class="tab-gap" aria-hidden="true"></span>
+    <button type="button" class="tab tab-minor" data-view="customers">Customers</button>
+    <button type="button" class="tab tab-minor" data-view="vendors">Vendors</button>
+    <button type="button" class="tab tab-minor" data-view="inventory">Inventory</button>
+    <button type="button" class="tab tab-minor" data-view="backup">Backup</button>
+  </nav>
+
+  <div class="actions editor-only">
+    <button type="button" id="btnNew" class="btn">New<span class="long"> estimate</span></button>
+    <button type="button" id="btnOpen" class="btn">Open<span class="long"> .docx</span></button>
+    <input type="file" id="fileInput" accept=".docx" hidden>
+    <button type="button" id="btnWhatsapp" class="btn btn-wa" title="Send this document on WhatsApp"><span class="long">Send on </span>WhatsApp</button>
+    <button type="button" id="btnSave" class="btn">Save</button>
+    <button type="button" id="btnDownload" class="btn btn-primary"><span class="long">Download .docx</span><span class="m-only">Word file</span></button>
+  </div>
+</header>
+
+<div id="toast" class="toast" hidden></div>
+
+<main>
+  <!-- ────────────────────────────  ESTIMATE  ──────────────────────────── -->
+  <section class="view split" id="view-editor">
+    <!-- Phones: the form and the page take turns. -->
+    <div class="m-switch" role="tablist">
+      <button type="button" class="is-on" data-pane="form">Write</button>
+      <button type="button" data-pane="preview">See the page</button>
+    </div>
+    <div class="pane pane-form">
+
+      <!-- Editing history: every change can be taken back, and put back again. -->
+      <div class="hist-bar" id="histBar">
+        <button type="button" class="btn" id="btnUndo" title="Undo (⌘Z / Ctrl+Z)">↶ Undo</button>
+        <button type="button" class="btn" id="btnRedo" title="Redo (⌘⇧Z / Ctrl+Y)">↷ Redo</button>
+        <span class="hist-info" id="histInfo"></span>
+      </div>
+
+      <div class="doc-context" id="docContext" hidden>
+        <span id="docContextText"></span>
+        <button type="button" class="btn btn-sm" id="btnBackToJob">Back to job</button>
+      </div>
+
+
+      <div class="card">
+        <h2>Document</h2>
+        <div class="grid grid-3">
+          <label>Title
+            <input id="f-title" list="titles" placeholder="ESTIMATE">
+            <datalist id="titles">
+              <option value="ESTIMATE"><option value="ESTIMATE EXTRA">
+              <option value="QUOTATION"><option value="INVOICE">
+            </datalist>
+          </label>
+          <label>Ref. No <input id="f-refNo" placeholder="CE 1566 / 2026"></label>
+          <label>Date <input id="f-date" placeholder="09-07-2026"></label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Customer</h2>
+        <label class="pick-customer">Existing customer
+          <select id="pickCustomer"><option value="">New customer…</option></select>
+        </label>
+        <div class="grid grid-2">
+          <label>Name <input id="f-customerName" placeholder="Spartan International School"></label>
+          <label>Phone <input id="f-phone" placeholder="94441 67776" inputmode="tel"></label>
+        </div>
+        <label>Address <textarea id="f-clientLines" rows="2"
+          placeholder="NO 570, Kannadasan Street, Chembarambakkam&#10;Chennai – 600 123"></textarea></label>
+      </div>
+
+      <div class="card">
+        <h2>Event</h2>
+        <div class="grid grid-2">
+          <label>Event Name <input id="f-eventName"></label>
+          <label>Contact <input id="f-contact"></label>
+          <label>Event Date <input id="f-eventDate"></label>
+          <label>Payment <input id="f-payment"></label>
+          <label>Event Time <input id="f-eventTime"></label>
+        </div>
+      </div>
+
+      <div class="card items-card">
+        <h2>Line items</h2>
+        <label for="f-headline" class="headline-l">Event details
+          <span class="opt">— a centred line above the first item; select words to format them</span></label>
+        <div id="f-headline" class="rich rich-headline" contenteditable="true" spellcheck="true"
+             data-placeholder="e.g. Annual Day 2026 · Main Auditorium · 24th July"></div>
+
+        <div class="items-head">
+          <span>#</span><span>Description</span><span>Qty</span><span>Unit</span>
+          <span>Rate</span><span>Amount</span><span></span>
+        </div>
+        <div id="items"></div>
+
+        <div class="items-actions">
+          <button type="button" id="btnAddItem" class="btn btn-sm">+ Add line</button>
+          <button type="button" id="btnAddNote" class="btn btn-sm">+ Add unnumbered line</button>
+          <span class="spacer"></span>
+          <label class="inline-pick">Add from inventory
+            <select id="pickInventory"><option value="">Choose an item…</option></select>
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Charges</h2>
+        <div class="charges">
+          <label class="check">
+            <input type="checkbox" id="f-proEnabled" checked>
+            Professional charges
+          </label>
+          <label class="pct">@ <input type="number" id="f-proPercent" min="0" max="100" step="0.01" value="10"> %</label>
+        </div>
+        <label class="pct discount-l">Discount ₹ <input type="number" id="f-discount" min="0" step="any" placeholder="0"></label>
+        <dl class="totals">
+          <dt>Total</dt><dd id="t-subtotal">0.00</dd>
+          <dt id="t-proLabel">Professional Charges @ 10%</dt><dd id="t-professional">0.00</dd>
+          <dt id="t-discountLabel" hidden>Less: Discount</dt><dd id="t-discount" hidden>0.00</dd>
+          <dt class="grand">Grand Total</dt><dd class="grand" id="t-grand">0.00</dd>
+        </dl>
+
+        <div class="target">
+          <div class="target-row">
+            <span class="target-label">Make the Grand Total ₹</span>
+            <input type="number" id="f-target" step="any" min="0" placeholder="2,00,000">
+            <button type="button" id="btnTarget" class="btn btn-sm">Apply</button>
+            <button type="button" id="btnTargetUndo" class="btn btn-sm" hidden>Undo</button>
+          </div>
+          <p class="hint target-hint">Rates go up in proportion, rounded to whole figures; a small
+            discount makes it exact. Quantities stay the same.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Notes &amp; signature</h2>
+        <label for="f-notes">Notes</label>
+        <div id="f-notes" class="rich rich-notes" contenteditable="true" spellcheck="true"
+             data-placeholder="Terms, inclusions, bank details…"></div>
+        <label class="check seal-check"><input type="checkbox" id="f-showSeal" checked>
+          Print the company seal &amp; signature</label>
+        <label>Signature block <textarea id="f-signature" rows="4"></textarea></label>
+      </div>
+    </div>
+
+    <div class="pane pane-preview">
+      <div class="preview-bar">
+        <span>Live preview <small id="pageCount"></small></span>
+        <span class="preview-bar-right">
+          <a id="fontNote" class="font-note" hidden
+             title="Word renders these documents in Calibri. It isn't installed here, so the preview uses a wider substitute and wraps a little more than Word will. The downloaded .docx is unaffected — it names the font, so Word gets it right. To make the preview exact, install a metric-compatible copy: brew install --cask font-carlito">Calibri not installed</a>
+          <button type="button" id="btnPrint" class="btn btn-sm">Print</button>
+        </span>
+      </div>
+      <div class="preview-scroll"><div class="pages" id="page"></div></div>
+    </div>
+  </section>
+
+  <!-- ────────────────────────────  INVENTORY  ─────────────────────────── -->
+  <section class="view" id="view-inventory">
+    <div class="card wide">
+      <h2>Inventory <span class="hint">Rate is what you charge per unit; vendor cost is what the vendor charges you</span></h2>
+      <div class="inv-head">
+        <span>Item</span><span>Unit</span><span>Rate</span><span>Category</span>
+        <span>Vendor</span><span>Vendor cost</span><span></span>
+      </div>
+      <div id="inventory"></div>
+      <div class="items-actions">
+        <button type="button" id="btnAddInv" class="btn btn-sm">+ Add item</button>
+        <span class="spacer"></span>
+        <button type="button" id="btnSaveInv" class="btn btn-primary">Save inventory</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ────────────────────────────  PAYMENTS  ──────────────────────────── -->
+  <section class="view" id="view-payments">
+    <div class="card wide">
+      <h2>Receive a payment</h2>
+      <div class="receive">
+        <label>To account
+          <select id="rcvAccount"></select>
+        </label>
+        <label>Amount
+          <input type="number" id="rcvAmount" step="any" min="0" placeholder="0.00">
+        </label>
+        <label>Note <span class="opt">optional</span>
+          <input id="rcvNote" maxlength="50" placeholder="e.g. CE 1639 / 2026 advance">
+        </label>
+        <button type="button" id="btnReceive" class="btn btn-primary">Show QR</button>
+      </div>
+      <p class="hint receive-hint" id="rcvHint"></p>
+
+      <details class="accounts" id="accountsBox">
+        <summary>UPI accounts</summary>
+        <div class="acc-head"><span>Name</span><span>UPI id</span><span>Phone</span><span></span><span></span></div>
+        <div id="accounts"></div>
+        <div class="items-actions">
+          <button type="button" id="btnAddAccount" class="btn btn-sm">+ Add account</button>
+          <span class="spacer"></span>
+          <button type="button" id="btnSaveAccounts" class="btn btn-primary">Save accounts</button>
+        </div>
+      </details>
+    </div>
+
+    <div class="card wide">
+      <h2>Payment tracking <span class="hint">Saved documents only — save a document to track it</span></h2>
+      <div class="pay-summary" id="paySummary"></div>
+      <div class="pay-filter">
+        <label class="check"><input type="radio" name="payFilter" value="all" checked> All</label>
+        <label class="check"><input type="radio" name="payFilter" value="due"> Outstanding</label>
+        <label class="check"><input type="radio" name="payFilter" value="paid"> Settled</label>
+      </div>
+      <div id="payments" class="pay-list"></div>
+    </div>
+  </section>
+
+  <!-- ────────────────────────────  CUSTOMERS  ─────────────────────────── -->
+  <section class="view" id="view-customers">
+    <div class="card wide">
+      <h2>Customers <span class="hint">Saved whenever you save a document</span></h2>
+      <div class="cus-head">
+        <span>Name</span><span>Phone</span><span>Contact person</span><span>Address</span><span></span><span></span>
+      </div>
+      <div id="customers"></div>
+      <div class="items-actions">
+        <button type="button" id="btnAddCus" class="btn btn-sm">+ Add customer</button>
+        <span class="spacer"></span>
+        <button type="button" id="btnSaveCus" class="btn btn-primary">Save customers</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ─────────────────────────────  VENDORS  ──────────────────────────── -->
+  <section class="view" id="view-vendors">
+    <div class="card wide">
+      <h2>Vendors <span class="hint">Who you hire in, by the service they provide</span></h2>
+
+      <div class="vendor-tools">
+        <input id="vendorSearch" class="vendor-search" type="search"
+               placeholder="Search name, service, category or number…">
+        <select id="vendorCategory"><option value="">All categories</option></select>
+        <span class="spacer"></span>
+        <span class="vendor-count" id="vendorCount"></span>
+      </div>
+
+      <div id="vendors"></div>
+
+      <div class="items-actions">
+        <button type="button" id="btnAddVendor" class="btn btn-primary">+ New vendor</button>
+        <span class="spacer"></span>
+        <button type="button" id="btnSaveVendors" class="btn btn-primary">Save changes</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────────────────────────  JOBS  ───────────────────────────── -->
+  <section class="view is-active" id="view-jobs">
+    <div id="jobsBoard">
+      <div class="board-top">
+        <h2 class="board-title">Jobs</h2>
+        <ul class="legend" aria-label="Colour key">
+          <li><i class="dot red"></i>Needs attention</li>
+          <li><i class="dot amber"></i>Coming up / waiting</li>
+          <li><i class="dot green"></i>All good</li>
+        </ul>
+        <span class="spacer"></span>
+        <input type="search" id="jobSearch" class="board-search" placeholder="Find a customer or event…">
+        <button type="button" id="btnNewJob" class="btn btn-primary btn-lg">+ New estimate</button>
+      </div>
+      <div id="jobsList" class="board"></div>
+      <p class="board-foot"><span class="long">Drag a card to another column to move it forwards or back. ·</span>
+        <span class="m-only">Swipe sideways to see each stage. To move a job, open it and change its Stage. ·</span>
+        <button type="button" class="linkish" id="btnOpenWord">Open an existing Word file</button></p>
+    </div>
+    <div class="card job-detail" id="jobDetail" hidden></div>
+  </section>
+
+  <!-- ─────────────────────────────  CALENDAR  ─────────────────────────── -->
+  <section class="view" id="view-calendar">
+    <div class="card wide">
+      <div class="cal-head">
+        <button type="button" class="btn btn-sm" id="calPrev" aria-label="Previous month">&lsaquo;</button>
+        <h2 id="calTitle"></h2>
+        <button type="button" class="btn btn-sm" id="calNext" aria-label="Next month">&rsaquo;</button>
+        <button type="button" class="btn btn-sm" id="calToday">Today</button>
+        <ul class="legend cal-legend" aria-label="Colour key">
+          <li><i class="dot red"></i>Needs attention</li>
+          <li><i class="dot amber"></i>Coming up</li>
+          <li><i class="dot green"></i>All good</li>
+        </ul>
+      </div>
+      <div class="cal-grid" id="calGrid"></div>
+      <h2 class="cal-up-title">Coming up</h2>
+      <div id="calUpcoming" class="cal-upcoming"></div>
+    </div>
+  </section>
+  <!-- ──────────────────────────────  BACKUP  ──────────────────────────── -->
+  <section class="view" id="view-backup">
+    <div class="card wide backup">
+      <h2>Backup</h2>
+      <p>Everything — jobs, quotations, invoices, payments, customers, vendors, inventory and UPI
+        accounts — is kept as JSON files in this folder on this computer:</p>
+      <code id="dataDir" class="data-dir">…</code>
+      <div class="backup-actions">
+        <div>
+          <button type="button" class="btn btn-primary btn-lg" id="btnBackup">Download a backup</button>
+          <p class="hint">One .json file with everything in it. Keep a copy somewhere safe — a pen drive or
+            email it to yourself — once a week.</p>
+        </div>
+        <div>
+          <button type="button" class="btn btn-lg" id="btnRestore">Restore from a backup…</button>
+          <input type="file" id="restoreInput" accept=".json,application/json" hidden>
+          <p class="hint">Replaces what is here with the backup. What is here now is saved first, in the
+            same folder, in case you need it back.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- Formatting popup: appears just above the words you select. -->
+<div class="fmt-pop" id="fmtBar" hidden>
+  <button type="button" class="fmt-btn" data-fmt="b" title="Bold (⌘B)"><b>B</b></button>
+  <button type="button" class="fmt-btn" data-fmt="i" title="Italic (⌘I)"><i>I</i></button>
+  <button type="button" class="fmt-btn" data-fmt="u" title="Underline (⌘U)"><u>U</u></button>
+  <select id="fmtSize" title="Text size">
+    <option value="">Size</option>
+    <option>9</option><option>10</option><option>11</option><option>12</option>
+    <option>13</option><option>14</option><option>16</option><option>18</option>
+    <option>20</option><option>24</option>
+  </select>
+  <span class="fmt-swatches" id="fmtSwatches">
+    <button type="button" data-color="#000000" style="background:#000000" title="Black"></button>
+    <button type="button" data-color="#C00000" style="background:#C00000" title="Red"></button>
+    <button type="button" data-color="#1F4E79" style="background:#1F4E79" title="Navy"></button>
+    <button type="button" data-color="#0C6B8A" style="background:#0C6B8A" title="Teal"></button>
+    <button type="button" data-color="#330033" style="background:#330033" title="Plum"></button>
+  </span>
+  <label class="fmt-color" title="Any colour"><input type="color" id="fmtColor" value="#000000"></label>
+  <button type="button" class="fmt-btn fmt-clear" data-fmt="clear" title="Remove formatting">✕</button>
+</div>
+
+<!-- ─────────────────────────  SEND ON WHATSAPP  ─────────────────────── -->
+<div class="modal" id="waModal" hidden>
+  <div class="modal-card wa-card" role="dialog" aria-modal="true" aria-labelledby="waTitle">
+    <button type="button" class="modal-close" id="waClose" aria-label="Close">✕</button>
+    <h3 id="waTitle">Send on WhatsApp</h3>
+    <p class="qr-sub" id="waName"></p>
+    <button type="button" class="btn btn-primary btn-lg" id="waShareFile">Send the file…</button>
+    <a class="btn btn-wa btn-lg" id="waLink" target="_blank" rel="noopener">Open the WhatsApp chat</a>
+    <p class="hint wa-hint" id="waHint"></p>
+    <button type="button" class="linkish" id="waDownload">Download the file</button>
+  </div>
+</div>
+
+<!-- ───────────────────────────  NEW VENDOR  ─────────────────────────── -->
+<div class="modal" id="venModal" hidden>
+  <form class="modal-card ven-card" id="venForm" autocomplete="off">
+    <button type="button" class="modal-close" id="venClose" aria-label="Close">✕</button>
+    <h3>New vendor</h3>
+    <label>Name <input id="nv-name" required placeholder="e.g. Sri Balaji Sounds"></label>
+    <label>What they supply <input id="nv-service" placeholder="e.g. Sound system, mics" list="vendor-services"></label>
+    <label>Category <input id="nv-category" placeholder="e.g. Sound" list="vendor-cats"></label>
+    <div class="grid grid-2">
+      <label>Phone <input id="nv-phone" inputmode="tel" placeholder="98400 12345"></label>
+      <label>GPay / UPI <input id="nv-gpay" placeholder="number or name@bank"></label>
+      <label>Contact person <input id="nv-cname" placeholder="optional"></label>
+      <label>Their phone <input id="nv-cphone" inputmode="tel" placeholder="optional"></label>
+    </div>
+    <p class="hint ven-more">More contact people can be added on the Vendors page.</p>
+    <div class="ven-actions">
+      <button type="button" class="btn" id="venCancel">Cancel</button>
+      <button type="submit" class="btn btn-primary">Add vendor</button>
+    </div>
+  </form>
+</div>
+
+<!-- ──────────────────────────────  QR DIALOG  ─────────────────────────── -->
+<div class="modal" id="qrModal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="qrTitle">
+    <button type="button" class="modal-close" id="qrClose" aria-label="Close">✕</button>
+    <h3 id="qrTitle">QR code</h3>
+    <p class="qr-sub" id="qrSub"></p>
+    <div class="qr-holder" id="qrHolder"></div>
+    <p class="qr-note" id="qrNote"></p>
+    <code class="qr-payload" id="qrPayload"></code>
+    <div class="qr-actions">
+      <button type="button" class="btn btn-sm" id="qrSave">Save image</button>
+      <button type="button" class="btn btn-sm" id="qrCopy">Copy</button>
+      <button type="button" class="btn btn-sm btn-wa" id="qrWa">WhatsApp</button>
+      <button type="button" class="btn btn-sm" id="qrPrintBtn">Print</button>
+    </div>
+  </div>
+</div>
+
+<script src="/lib/calc.js"></script>
+<script src="/lib/qr.js"></script>
+<script src="/lib/jobs.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

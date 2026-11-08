@@ -1,0 +1,100 @@
+[
+  {
+    "id": "inv_led_wall",
+    "name": "LIVE LED Wall",
+    "unit": "sqft",
+    "rate": 125,
+    "category": "LED & Screens"
+  },
+  {
+    "id": "inv_led_platform",
+    "name": "Platform for LED wall",
+    "unit": "Sqft",
+    "rate": 42,
+    "category": "Staging"
+  },
+  {
+    "id": "inv_flex_wings",
+    "name": "Extra FLEX Side wings for Stage",
+    "unit": "sqft",
+    "rate": 50,
+    "category": "Staging"
+  },
+  {
+    "id": "inv_carpet",
+    "name": "Carpet for stage front",
+    "unit": "sqft",
+    "rate": 18,
+    "category": "Staging"
+  },
+  {
+    "id": "inv_flood",
+    "name": "Flood Lights behind stage",
+    "unit": "nos",
+    "rate": 400,
+    "category": "Lighting"
+  },
+  {
+    "id": "inv_light_transport",
+    "name": "Transportation for all types of Lights",
+    "unit": "vehicles",
+    "rate": 3000,
+    "category": "Lighting"
+  },
+  {
+    "id": "inv_sound_trial",
+    "name": "Sound Trial Day with Sound Engineers",
+    "unit": "day",
+    "rate": 30000,
+    "category": "Sound"
+  },
+  {
+    "id": "inv_speakers",
+    "name": "Speakers Transportation",
+    "unit": "vehicles",
+    "rate": 3000,
+    "category": "Sound"
+  },
+  {
+    "id": "inv_genset",
+    "name": "Genset 128 KVA + Technician + Transportation",
+    "unit": "unit",
+    "rate": 3500,
+    "category": "Power"
+  },
+  {
+    "id": "inv_diesel",
+    "name": "Diesel",
+    "unit": "L",
+    "rate": 95,
+    "category": "Power"
+  },
+  {
+    "id": "inv_toilets",
+    "name": "TOILETS - 2 ewc with 1 attender & Transportation",
+    "unit": "units",
+    "rate": 5000,
+    "category": "Facilities"
+  },
+  {
+    "id": "inv_barricades",
+    "name": "Barricades 10 X 4 feet",
+    "unit": "nos",
+    "rate": 500,
+    "category": "Facilities"
+  },
+  {
+    "id": "inv_chairs",
+    "name": "Armless Plastic Chairs – Laying",
+    "unit": "nos",
+    "rate": 12,
+    "category": "Seating"
+  },
+  {
+    "id": "inv_transport",
+    "name": "Transportation",
+    "unit": "vehicles",
+    "rate": 3000,
+    "category": "Logistics"
+  }
+]

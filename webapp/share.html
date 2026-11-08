@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Your document — Creative Event Organizers</title>
+<style>
+  :root { --ink: #1d2430; --muted: #6b7684; --accent: #0c6b8a; --bg: #eef1f5; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    padding: 16px; background: var(--bg); color: var(--ink);
+    font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  .card { width: min(420px, 100%); background: #fff; border-radius: 14px; padding: 22px;
+    box-shadow: 0 10px 30px rgba(20, 30, 40, 0.08); text-align: center; }
+  img { width: 100%; height: auto; display: block; margin-bottom: 16px; }
+  h1 { font-size: 19px; margin: 0 0 6px; }
+  p { color: var(--muted); margin: 0 0 18px; overflow-wrap: anywhere; }
+  a.btn { display: block; padding: 14px; border-radius: 10px; background: var(--accent); color: #fff;
+    font-weight: 600; text-decoration: none; font-size: 17px; }
+  a.btn[hidden] { display: none; }
+  .err { color: #b02020; }
+</style>
+</head>
+<body>
+<div class="card">
+  <img src="/assets/letterhead.jpg" alt="Creative Event Organizers">
+  <h1 id="title">Getting your document…</h1>
+  <p id="name"></p>
+  <a class="btn" id="dl" hidden>Download</a>
+</div>
+<script>
+(async () => {
+  const $ = (id) => document.getElementById(id);
+  const key = location.hash.slice(1).replace(/[^a-f0-9]/g, '');
+  const fail = (msg) => { $('title').textContent = msg; $('title').className = 'err'; };
+  if (!key) return fail('This link is incomplete.');
+  try {
+    const cfg = await fetch('/__/firebase/init.json').then((r) => r.json());
+    const res = await fetch('https://firestore.googleapis.com/v1/projects/' + cfg.projectId +
+      '/databases/(default)/documents/shared/' + key + '?key=' + cfg.apiKey);
+    if (!res.ok) return fail('This document is no longer available.');
+    const f = (await res.json()).fields;
+    const name = f.name.stringValue;
+    const bin = atob(f.b64.stringValue);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([bytes], {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    }));
+    $('title').textContent = 'Your document is ready';
+    $('name').textContent = name;
+    const a = $('dl');
+    a.href = url;
+    a.download = name;
+    a.textContent = 'Download ' + name.replace(/\.docx$/, '');
+    a.hidden = false;
+  } catch (err) {
+    fail('Could not load the document. Check the connection and open the link again.');
+  }
+})();
+</script>
+</body>
+</html>
