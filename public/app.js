@@ -191,6 +191,16 @@ function bindForm() {
 // ── proportional total ─────────────────────────────────────────────────────
 
 function bindTarget() {
+  // Which way to reach the figure — remembered on this computer.
+  const MODE_KEY = 'estimate-builder-target-mode';
+  let saved = 'rates';
+  try { saved = localStorage.getItem(MODE_KEY) || 'rates'; } catch (_) {}
+  $$('input[name="targetMode"]').forEach((r) => {
+    r.checked = r.value === saved;
+    r.addEventListener('change', () => { try { localStorage.setItem(MODE_KEY, r.value); } catch (_) {} });
+  });
+  const mode = () => (($('input[name="targetMode"]:checked') || {}).value || 'rates');
+
   $('#btnTarget').addEventListener('click', () => {
     const target = Calc.num($('#f-target').value);
     const snapshot = {
@@ -198,6 +208,16 @@ function bindTarget() {
       discount: state.estimate.discount || 0,
     };
     try {
+      if (mode() === 'discount') {
+        const d = Calc.discountToTarget(state.estimate, target);
+        state.undoItems = snapshot;
+        $('#btnTargetUndo').hidden = false;
+        $('#f-discount').value = d.discount || '';
+        refresh();
+        toast('Grand Total is now ' + Calc.inr(target) + ' — a discount of ' + Calc.inr(d.discount) +
+          '. Rates are unchanged.');
+        return;
+      }
       const r = Calc.scaleToTarget(state.estimate, target);
       state.undoItems = snapshot;
       $('#btnTargetUndo').hidden = false;

@@ -150,8 +150,15 @@
             <button type="button" id="btnTarget" class="btn btn-sm">Apply</button>
             <button type="button" id="btnTargetUndo" class="btn btn-sm" hidden>Undo</button>
           </div>
-          <p class="hint target-hint">Rates go up in proportion, rounded to whole figures; a small
-            discount makes it exact. Quantities stay the same.</p>
+          <div class="target-mode" role="radiogroup" aria-label="How to reach it">
+            <label><input type="radio" name="targetMode" value="rates" checked>
+              <span><b>Adjust rates</b><small>Every rate changes in proportion, rounded to whole figures;
+                a small discount makes it exact</small></span></label>
+            <label><input type="radio" name="targetMode" value="discount">
+              <span><b>Give a discount</b><small>Rates stay as they are; the difference shows as
+                “Less: Discount” — only to lower the total</small></span></label>
+          </div>
+          <p class="hint target-hint">Quantities never change.</p>
         </div>
       </div>
 
