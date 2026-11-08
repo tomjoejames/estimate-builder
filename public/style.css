@@ -1694,3 +1694,16 @@ details.job-step { padding: 10px 18px; background: #fbfcfd; }
 
 /* With a discount, the final "Total Amount Payable" line: bold and red. */
 .row-payable .label { color: var(--red); font-weight: 700; }
+
+/* The extras bill, under the invoice. */
+.extras-box { margin-top: 12px; padding: 10px 12px; border: 1.5px dashed var(--line); border-radius: 8px; }
+.extras-box.has { border-style: solid; background: #fffaf0; }
+.extras-box .sub-h { margin-top: 0; }
+.extras-box .sub-h small { font-weight: 400; color: #5b6673; margin-left: 6px; }
+.btn-extra { border-color: #d98a00; color: #8a5600; font-weight: 700; }
+.money-strip small { display: block; font-size: 12px; color: #5b6673; }
+
+.doc-context.kind-extras { background: #fff1dc; border-color: #f0c27a; }
+.danger-link { color: #b42318; }
+.tag-extra { font-style: normal; font-size: 11px; font-weight: 700; color: #8a5600; background: #ffe7b8;
+  border-radius: 4px; padding: 1px 5px; }

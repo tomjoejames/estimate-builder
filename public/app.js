@@ -704,7 +704,7 @@ function bindFmt() {
 
 // ── which document is being edited ─────────────────────────────────────────
 
-const KIND_LABEL = { estimate: 'estimate', quotation: 'quotation', invoice: 'invoice' };
+const KIND_LABEL = { estimate: 'estimate', quotation: 'quotation', invoice: 'invoice', extras: 'extras bill' };
 
 function renderContext() {
   const c = state.ctx || { kind: 'estimate' };
@@ -2478,9 +2478,10 @@ function receiveQR(preset) {
 // ── WhatsApp ───────────────────────────────────────────────────────────────
 
 /** The message body sent alongside a document. */
-function whatsappText(est) {
+function whatsappText(est, job) {
   const t = Calc.totals(est);
-  const p = Calc.payment(est);
+  // For a job with an extras bill, what's owed covers both bills.
+  const p = job && job.extras ? Jobs.paymentSummary(job) : Calc.payment(est);
   const lines = ['*Creative Event Organizers*', ''];
   lines.push((est.title || 'ESTIMATE') + (est.refNo ? ' — ' + est.refNo : ''));
   if (est.customerName) lines.push(est.customerName);
@@ -2495,6 +2496,10 @@ function whatsappText(est) {
     lines.push('*Total Amount Payable (after discount): ₹' + Calc.inr(t.grand) + '*');
   } else {
     lines.push('*Grand Total: ₹' + Calc.inr(t.grand) + '*');
+  }
+  if (job && job.extras) {
+    lines.push('Extras: ₹' + Calc.inr(p.extras));
+    lines.push('*Total with extras: ₹' + Calc.inr(p.grand) + '*');
   }
   if (p.paid > 0) {
     lines.push('');
@@ -2858,6 +2863,20 @@ function lockedNote(text) {
   return '<p class="step-locked">🔒 ' + esc(text) + '</p>';
 }
 
+/** Under the invoice: the separate bill for extras asked for at the event. */
+function extrasBlock(job) {
+  if (!job.extras) {
+    return '<div class="extras-box"><div class="step-actions">' +
+      '<button type="button" class="btn btn-extra" data-act="make-extras">+ Add extras requested</button>' +
+      '<span class="step-note inline">A second bill, same client and event, for anything added on the day.</span></div></div>';
+  }
+  const n = (job.extras.items || []).filter((it) => String(it.desc || '').trim()).length;
+  return '<div class="extras-box has"><h5 class="sub-h">Extras bill <small>' +
+      (n ? n + ' item' + (n > 1 ? 's' : '') : 'no items yet — open it to add them') + '</small></h5>' +
+    docButtons('extras', job.extras) +
+    '<p class="step-note"><button type="button" class="linkish danger-link" data-act="del-extras">Remove the extras bill</button></p></div>';
+}
+
 function docButtons(kind, doc) {
   return '<div class="step-actions">' +
     '<button type="button" class="btn" data-act="edit" data-kind="' + kind + '">Open &amp; edit</button>' +
@@ -2981,7 +3000,8 @@ function renderJob() {
       conf += '<div class="chk-table"><div class="chk-head"><span>Item</span><span>Qty</span><span>We charge</span>' +
         '<span>Vendor</span><span>Vendor cost</span><span>Status</span><span>Note</span></div>' +
         job.checklist.map((r, i) => '<div class="chk-row status-' + esc(String(r.status).toLowerCase()) + '" data-i="' + i + '">' +
-          '<span class="chk-desc" title="' + esc(r.desc) + '">' + esc(r.desc.split('\n')[0]) + '</span>' +
+          '<span class="chk-desc" title="' + esc(r.desc) + '">' + (r.extra ? '<i class="tag-extra">Extra</i> ' : '') +
+            esc(r.desc.split('\n')[0]) + '</span>' +
           '<span class="num">' + esc(r.unit || (r.qty || '')) + '</span>' +
           '<span class="num">' + (r.sell ? Calc.inr(r.sell) : '') + '</span>' +
           vendorPicker('c-vendor', r.vendorId) +
@@ -3014,7 +3034,8 @@ function renderJob() {
     ? lockedNote('An invoice is raised only for confirmed work.')
     : job.invoice
       ? docButtons('invoice', job.invoice) +
-        '<p class="step-note"><button type="button" class="linkish" data-act="make-invoice" data-replace="1">Copy the quotation again</button></p>'
+        '<p class="step-note"><button type="button" class="linkish" data-act="make-invoice" data-replace="1">Copy the quotation again</button></p>' +
+        extrasBlock(job)
       : '<p class="step-note">Copies the quotation into an invoice. Payments are then counted against the invoice total.</p>' +
         '<div class="step-actions"><button type="button" class="btn btn-primary" data-act="make-invoice">Make invoice →</button></div>',
     !confirmed);
@@ -3028,7 +3049,9 @@ function renderJob() {
       '<span>' + esc(p.date) + '</span><span>' + esc(p.receivedBy) + '</span><span>' + esc(p.method) + '</span>' +
       '<span class="amt">' + Calc.inr(p.amount) + '</span><span class="note">' + esc(p.note || '') + '</span>' +
       '<button type="button" class="btn-icon danger" data-act="del-pay" data-id="' + esc(p.id) + '" title="Remove">✕</button></div>').join('');
-    recv = '<div class="money-strip"><div><span>' + (job.invoice ? 'Invoice total' : 'Quotation total') + '</span><b>' + Calc.inr(pay.grand) + '</b></div>' +
+    recv = '<div class="money-strip"><div><span>' + (job.extras ? 'Invoice + extras' : job.invoice ? 'Invoice total' : 'Quotation total') +
+          '</span><b>' + Calc.inr(pay.grand) + '</b>' +
+          (job.extras ? '<small>' + Calc.inr(pay.main) + ' + ' + Calc.inr(pay.extras) + '</small>' : '') + '</div>' +
         '<div><span>Received</span><b class="ok">' + Calc.inr(pay.paid) + '</b></div>' +
         '<div><span>Balance</span><b class="' + (pay.balance > 0 ? 'due' : 'ok') + '">' + Calc.inr(pay.balance) + '</b></div>' +
         '<span class="pill ' + PILL[pay.status] + '">' + esc(pay.status) + '</span></div>' +
@@ -3406,6 +3429,15 @@ function bindJobs() {
         if (b.dataset.replace && !confirm('Replace the quotation with a fresh copy of the estimate? Edits to the quotation will be lost.')) return;
         state.job = await post('/quotation', { replace: !!b.dataset.replace });
         toast('Quotation created');
+      } else if (act === 'make-extras') {
+        state.job = await post('/extras');
+        await editDoc(id, 'extras');
+        toast('Extras bill made — add the items, then Save');
+        return;
+      } else if (act === 'del-extras') {
+        if (!confirm('Remove the extras bill from this job?')) return;
+        state.job = await post('/extras', {}, 'DELETE');
+        toast('Extras bill removed');
       } else if (act === 'make-invoice') {
         if (b.dataset.replace && !confirm('Replace the invoice with a fresh copy? Edits to the invoice will be lost.')) return;
         state.job = await post('/invoice', { replace: !!b.dataset.replace });
@@ -3491,7 +3523,7 @@ function bindJobs() {
         return;
       } else if (act === 'wa-customer') {
         const doc = Object.assign({}, Jobs.billingDoc(job), { payments: job.payments });
-        openWhatsApp(job.phone, whatsappText(doc));
+        openWhatsApp(job.phone, whatsappText(doc, job));
         return;
       } else if (act === 'vendor-qr') {
         const v = vendorById(b.dataset.vendor);
@@ -3703,7 +3735,8 @@ function bindActions() {
         state.saved = await api('estimates');
         renderSaved();
         renderPayments();
-        toast(c.kind === 'quotation' ? 'Quotation saved to the job' : 'Invoice saved to the job');
+        toast(c.kind === 'quotation' ? 'Quotation saved to the job'
+          : c.kind === 'extras' ? 'Extras bill saved to the job' : 'Invoice saved to the job');
       } catch (err) { toast(err.message, true); }
       return;
     }
