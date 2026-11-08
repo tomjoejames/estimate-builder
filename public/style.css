@@ -1707,3 +1707,87 @@ details.job-step { padding: 10px 18px; background: #fbfcfd; }
 .danger-link { color: #b42318; }
 .tag-extra { font-style: normal; font-size: 11px; font-weight: 700; color: #8a5600; background: #ffe7b8;
   border-radius: 4px; padding: 1px 5px; }
+
+/* ── money boxes: figures line up ─────────────────────────────────────── */
+input.money { font-variant-numeric: tabular-nums; }
+
+/* ── top buttons outside the editor ───────────────────────────────────── */
+body[data-view="editor"] .not-editor { display: none; }
+.btn-quick { border-color: #d98a00; color: #7a4a00; background: #fff6e3; font-weight: 700; }
+.btn-quick:hover { background: #ffecc4; border-color: #b87400; }
+.btn-layout { display: inline-flex; align-items: center; gap: 7px; }
+.lay-ico { width: 18px; height: 14px; border: 2px solid currentColor; border-radius: 3px; position: relative; }
+.lay-ico::after { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; border-left: 2px solid currentColor; }
+.btn-layout.is-two .lay-ico::after { display: none; }
+@media (max-width: 1099px) { .btn-layout { display: none; } }
+.doc-context.kind-quick { background: #fff6e3; border-color: #f0c27a; }
+
+/* ── vendor picker: edit a vendor right there ────────────────────────── */
+.vp-item { position: relative; }
+.vp-edit {
+  float: right; margin: 0 0 0 8px; padding: 3px 8px; font: inherit; font-size: 12.5px; font-weight: 600;
+  border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--accent); cursor: pointer;
+}
+.vp-edit:hover { border-color: var(--accent); background: #eef7fa; }
+
+/* ── ticking several lines to give them one vendor ───────────────────── */
+.bulk-bar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0; padding: 8px 12px;
+  background: #eef7fa; border: 1.5px solid var(--accent); border-radius: 8px; font-size: 14px;
+}
+.bulk-bar .vpick { min-width: 220px; }
+.bulk-tick, .bulk-all { width: 17px; height: 17px; margin: 0 4px 0 0; vertical-align: -3px; accent-color: var(--accent); cursor: pointer; }
+.tick-all { display: inline-flex; align-items: center; margin: 0; font: inherit; color: inherit; cursor: pointer; }
+@media (min-width: 701px) {
+  .inv-head, .inv-row {
+    grid-template-columns: 22px minmax(0, 2fr) 90px 95px minmax(0, 1fr) minmax(0, 1.4fr) 95px 28px;
+  }
+}
+@media (max-width: 700px) {
+  .inv-row .bulk-tick { grid-column: 1 / -1; }
+}
+
+/* ── a card with just one button: click anywhere on it ───────────────── */
+.one-btn { cursor: pointer; }
+.one-btn:hover { box-shadow: 0 0 0 2px var(--accent) inset; }
+.next-banner.one-btn:hover, .extras-box.one-btn:hover { filter: brightness(0.985); }
+
+/* ── two columns (wide screens) ──────────────────────────────────────── */
+.job-empty { display: none; }
+.job-card.is-open { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+@media (min-width: 1100px) {
+  body.two-col #view-jobs.is-active {
+    display: grid; grid-template-columns: minmax(330px, 400px) minmax(0, 1fr); overflow: hidden;
+  }
+  body.two-col #jobsBoard, body.two-col #jobsBoard[hidden] {
+    display: block !important; overflow-y: auto; padding: 14px 10px 30px 16px; border-right: 1px solid var(--line);
+  }
+  body.two-col #jobsBoard .board { display: flex; flex-direction: column; gap: 10px; overflow: visible; }
+  body.two-col #jobsBoard .board-col { min-height: 0; }
+  body.two-col #jobsBoard .board-empty { margin: 4px 0 6px; text-align: left; padding-left: 4px; }
+  body.two-col #jobsBoard .board-top { gap: 8px; }
+  body.two-col #jobsBoard .legend { order: 5; width: 100%; }
+  body.two-col #jobsBoard .board-search { width: 100%; order: 4; }
+  body.two-col #jobsBoard .board-title { flex: 1; }
+  body.two-col #jobsBoard .board-foot .long { display: none; }
+  body.two-col #jobDetail { margin: 0; max-width: none; border: 0; border-radius: 0; overflow-y: auto; padding: 20px 28px 40px; }
+  body.two-col #jobDetail .back-btn { display: none; }
+  body.two-col #jobDetail[hidden] + .job-empty {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    color: #5b6673; font-size: 16px; text-align: center; padding: 30px;
+  }
+  body.two-col .job-empty .btn { margin: 6px 4px 0; }
+
+  body.two-col #view-payments.is-active {
+    display: grid; grid-template-columns: minmax(0, 1fr) 480px; align-items: start; overflow-y: auto;
+  }
+  body.two-col #view-payments > .card:first-child { grid-column: 2; grid-row: 1; margin-left: 0; position: sticky; top: 16px; }
+  body.two-col #view-payments > .card:last-child { grid-column: 1; grid-row: 1; }
+  body.two-col #view-payments .receive { grid-template-columns: 1fr 1fr; }
+  body.two-col #view-payments .receive label:nth-child(3) { grid-column: 1 / -1; }
+  body.two-col #view-payments .acc-head, body.two-col #view-payments .acc-row {
+    grid-template-columns: 96px minmax(0, 1fr) 118px 46px 24px;
+  }
+}
+
+.bulk-bar[hidden] { display: none; }

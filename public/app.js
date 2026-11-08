@@ -106,7 +106,7 @@ function fillForm() {
   $('#f-proPercent').disabled = pro.enabled === false;
   $('#pickCustomer').value = e.customerId || '';
   $('#f-showSeal').checked = e.showSeal !== false;
-  $('#f-discount').value = Calc.num(e.discount) || '';
+  $('#f-discount').value = Calc.group(e.discount);
   const headline = $('#f-headline');
   headline.innerHTML = editorHtml(e.headline, e.headlineRuns);
   applyEditorStyle(headline, e.headlineStyle);
@@ -212,7 +212,7 @@ function bindTarget() {
         const d = Calc.discountToTarget(state.estimate, target);
         state.undoItems = snapshot;
         $('#btnTargetUndo').hidden = false;
-        $('#f-discount').value = d.discount || '';
+        $('#f-discount').value = Calc.group(d.discount);
         refresh();
         toast('Grand Total is now ' + Calc.inr(target) + ' — a discount of ' + Calc.inr(d.discount) +
           '. Rates are unchanged.');
@@ -221,7 +221,7 @@ function bindTarget() {
       const r = Calc.scaleToTarget(state.estimate, target);
       state.undoItems = snapshot;
       $('#btnTargetUndo').hidden = false;
-      $('#f-discount').value = r.discount || '';
+      $('#f-discount').value = Calc.group(r.discount);
       renderItems();
       refresh();
       if (r.hit) {
@@ -239,7 +239,7 @@ function bindTarget() {
     if (!state.undoItems) return;
     state.estimate.items = state.undoItems.items;
     state.estimate.discount = state.undoItems.discount;
-    $('#f-discount').value = state.estimate.discount || '';
+    $('#f-discount').value = Calc.group(state.estimate.discount);
     state.undoItems = null;
     $('#btnTargetUndo').hidden = true;
     renderItems();
@@ -287,10 +287,10 @@ function renderItems() {
         'data-placeholder="Description of the service">' + editorHtml(item.desc, item.runs) + '</div>' +
       '<input class="num qty" type="number" step="any" placeholder="0" value="' + (item.qty || '') + '">' +
       '<input class="unit" placeholder="nos" value="' + esc(item.unit) + '">' +
-      '<input class="num rate" type="number" step="any" placeholder="0" value="' + (item.rate || '') + '">' +
-      '<input class="num amount' + (item.manualAmount ? ' is-manual' : '') + '" type="number" step="any" ' +
+      '<input class="num rate money" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="' + Calc.group(item.rate) + '">' +
+      '<input class="num amount money' + (item.manualAmount ? ' is-manual' : '') + '" type="text" inputmode="decimal" autocomplete="off" ' +
         'title="' + (item.manualAmount ? 'Fixed manually — clear to go back to Qty × Rate' : 'Qty × Rate') + '" ' +
-        'value="' + Calc.lineAmount(item) + '">' +
+        'value="' + Calc.group(Calc.lineAmount(item)) + '">' +
       '<span class="row-tools">' +
         '<button type="button" class="btn-icon cut' + (item.pageBreak && i > 0 ? ' is-on' : '') + '" ' +
           'title="' + (item.pageBreak && i > 0 ? 'Remove the page break before this line' : 'Start a new page from this line') + '">✂</button>' +
@@ -704,7 +704,7 @@ function bindFmt() {
 
 // ── which document is being edited ─────────────────────────────────────────
 
-const KIND_LABEL = { estimate: 'estimate', quotation: 'quotation', invoice: 'invoice', extras: 'extras bill' };
+const KIND_LABEL = { estimate: 'estimate', quotation: 'quotation', invoice: 'invoice', extras: 'extras bill', quick: 'quick invoice' };
 
 function renderContext() {
   const c = state.ctx || { kind: 'estimate' };
@@ -712,7 +712,9 @@ function renderContext() {
   if (!c.jobId && c.kind === 'estimate') { box.hidden = true; return; }
   const who = state.estimate.customerName || state.estimate.refNo || 'this job';
   $('#docContextText').innerHTML = 'Editing the <b>' + esc(KIND_LABEL[c.kind] || c.kind) +
-    '</b> for ' + esc(who) + (c.kind === 'estimate' ? '' : ' — Save writes it back to the job');
+    '</b> for ' + esc(who) + (c.kind === 'estimate' ? '' : c.kind === 'quick'
+      ? ' — Save makes the job and its invoice in one go'
+      : ' — Save writes it back to the job');
   box.className = 'doc-context kind-' + c.kind;
   box.hidden = false;
   $('#btnBackToJob').hidden = !c.jobId;
@@ -791,6 +793,8 @@ function bindItems() {
       return;
     } else if (t.classList.contains('qty')) {
       item.qty = Calc.num(t.value);
+      // An amount typed before the quantity, with no rate yet: work the rate out.
+      if (item.manualAmount && !Calc.num(item.rate) && item.qty > 0) rateFromAmount(t.closest('.item-row'), item);
     } else if (t.classList.contains('unit')) {
       item.unit = t.value;
     } else if (t.classList.contains('rate')) {
@@ -803,6 +807,8 @@ function bindItems() {
       } else {
         item.manualAmount = true;
         item.amount = Calc.num(t.value);
+        // With a quantity, the amount sets the rate: 4 × ? = 2,000 -> 500.
+        if (Calc.num(item.qty) > 0) rateFromAmount(t.closest('.item-row'), item);
       }
       t.classList.toggle('is-manual', item.manualAmount);
     }
@@ -883,11 +889,28 @@ function addItem(item) {
   if (last) last.querySelector('.desc').focus();
 }
 
+/**
+ * Amount ÷ Qty = Rate. If that rate gives back the amount exactly, the line goes
+ * back to plain Qty × Rate; if it doesn't divide evenly (1,000 ÷ 3), the amount
+ * stays fixed as typed and the rate shown is the nearest paisa.
+ */
+function rateFromAmount(row, item) {
+  const qty = Calc.num(item.qty);
+  if (!(qty > 0)) return;
+  item.rate = Calc.round2(Calc.num(item.amount) / qty);
+  delete item.baseRate;
+  item.manualAmount = Calc.round2(qty * item.rate) !== Calc.round2(Calc.num(item.amount));
+  const r = row && row.querySelector('.rate');
+  if (r) r.value = Calc.group(item.rate);
+  const a = row && row.querySelector('.amount');
+  if (a) a.classList.toggle('is-manual', item.manualAmount);
+}
+
 /** Keep a row's amount box in step with Qty × Rate while it is on auto. */
 function syncRowAmount(row, item) {
   if (!row || item.manualAmount) return;
   const box = row.querySelector('.amount');
-  if (box) box.value = Calc.lineAmount(item);
+  if (box && document.activeElement !== box) box.value = Calc.group(Calc.lineAmount(item));
 }
 
 /** Typing a description that exactly matches an inventory item fills unit+rate. */
@@ -898,7 +921,7 @@ function autofillFromInventory(item, input) {
   if (!match) return;
   const row = input.closest('.item-row');
   if (!item.unit) { item.unit = match.unit; row.querySelector('.unit').value = match.unit; }
-  if (!item.rate) { item.rate = Calc.num(match.rate); row.querySelector('.rate').value = match.rate; }
+  if (!item.rate) { item.rate = Calc.num(match.rate); row.querySelector('.rate').value = Calc.group(match.rate); }
   if (!item.qty) { item.qty = 1; row.querySelector('.qty').value = 1; }
   syncRowAmount(row, item);
 }
@@ -1098,7 +1121,7 @@ function histGo(step) {
     state.estimate = JSON.parse(hist.stack[to]);
     if (keep.id && !state.estimate.id) state.estimate.id = keep.id;
     fillForm();
-    $('#f-discount').value = Calc.num(state.estimate.discount) || '';
+    $('#f-discount').value = Calc.group(state.estimate.discount);
   } finally {
     hist.restoring = false;
   }
@@ -1516,17 +1539,19 @@ function layoutPages(e, o) {
 function renderInventory() {
   const host = $('#inventory');
   host.innerHTML = '';
+  updateBulk($('#view-inventory'));
   state.inventory.forEach((inv, i) => {
     const row = document.createElement('div');
     row.className = 'inv-row';
     row.dataset.index = i;
     row.innerHTML =
+      '<input type="checkbox" class="bulk-tick" title="Tick to set a vendor for several items at once">' +
       '<input class="name" placeholder="e.g. LED Wall 12 X 8" value="' + esc(inv.name) + '">' +
       '<input class="unit" placeholder="sqft" value="' + esc(inv.unit) + '">' +
-      '<input class="num rate" type="number" step="any" placeholder="0" value="' + (inv.rate || '') + '">' +
+      '<input class="num rate money" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="' + Calc.group(inv.rate) + '">' +
       '<input class="category" placeholder="Optional" value="' + esc(inv.category || '') + '">' +
       vendorPicker('vendor', inv.vendorId) +
-      '<input class="num cost" type="number" step="any" placeholder="0" value="' + (inv.cost || '') + '"' +
+      '<input class="num cost money" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="' + Calc.group(inv.cost) + '"' +
         ' title="What the vendor charges you per unit">' +
       '<button type="button" class="btn-icon danger del" title="Remove item">✕</button>';
     host.appendChild(row);
@@ -1940,13 +1965,26 @@ function bindVendors() {
 // vendor straight away, and picks them — no trip to the Vendors tab.
 
 let venResolve = null;
+let venEditing = null;   // the vendor being edited, or null when adding one
 
-function newVendorDialog(name) {
+function newVendorDialog(name, existing) {
   return new Promise((resolve) => {
     if (venResolve) venResolve(null);
     venResolve = resolve;
+    venEditing = existing || null;
     $('#venForm').reset();
-    $('#nv-name').value = name || '';
+    $('#nv-name').value = existing ? existing.name : (name || '');
+    if (existing) {
+      const c = (existing.contacts || [])[0] || {};
+      $('#nv-service').value = existing.service || '';
+      $('#nv-category').value = existing.category || '';
+      $('#nv-phone').value = existing.phone || '';
+      $('#nv-gpay').value = existing.gpay || '';
+      $('#nv-cname').value = c.name || '';
+      $('#nv-cphone').value = c.phone || '';
+    }
+    $('#venTitle').textContent = existing ? 'Edit vendor' : 'New vendor';
+    $('#venSubmit').textContent = existing ? 'Save vendor' : 'Add vendor';
     renderVendorTools();   // fills the category / service suggestions
     $('#venModal').hidden = false;
     setTimeout(() => $('#nv-name').focus(), 0);
@@ -2011,7 +2049,8 @@ function renderVpickList() {
     vp.items.push({ value: Jobs.SELF, html: '<b class="vp-self">Self Supplied</b><small>We provide it ourselves — no vendor cost</small>' });
   }
   for (const v of matches) {
-    vp.items.push({ value: v.id, html: '<b>' + esc(v.name) + '</b>' +
+    vp.items.push({ value: v.id, html: '<button type="button" class="vp-edit" data-edit="' + esc(v.id) +
+      '" title="Edit this vendor">✎ Edit</button><b>' + esc(v.name) + '</b>' +
       (v.service || v.category ? '<small>' + esc([v.category, v.service].filter(Boolean).join(' · ')) + '</small>' : '') });
   }
   if (!exact) {
@@ -2098,7 +2137,18 @@ function bindVendorPicker() {
       if (vp.btn) vp.btn.focus();
     }
   });
-  pop.querySelector('.vpick-list').addEventListener('mousedown', (ev) => {
+  pop.querySelector('.vpick-list').addEventListener('mousedown', async (ev) => {
+    const ed = ev.target.closest('.vp-edit');
+    if (ed) {
+      ev.preventDefault();
+      const v = vendorById(ed.dataset.edit);
+      const { input, btn } = vp;
+      closeVpick();
+      if (!v) return;
+      await newVendorDialog('', v);
+      if (input && document.contains(input)) setVendor(input, btn, input.value);
+      return;
+    }
     const it = ev.target.closest('.vp-item');
     if (!it) return;
     ev.preventDefault();
@@ -2133,6 +2183,33 @@ function bindVendorDialog() {
         ? [{ name: $('#nv-cname').value.trim(), role: '', phone: $('#nv-cphone').value.trim() }] : [],
     };
     if (!vendor.name.trim()) { $('#nv-name').focus(); return; }
+    if (venEditing) {
+      // Editing: change this vendor in place and save the vendor list.
+      const v = state.vendors.find((x) => x.id === venEditing.id);
+      if (!v) { closeVendorDialog(null); return; }
+      const old = JSON.parse(JSON.stringify(v));
+      Object.assign(v, {
+        name: vendor.name.trim(), service: vendor.service, category: vendor.category,
+        phone: vendor.phone, gpay: vendor.gpay,
+      });
+      const first = { name: $('#nv-cname').value.trim(), phone: $('#nv-cphone').value.trim() };
+      const rest = (v.contacts || []).slice(1);
+      v.contacts = first.name || first.phone
+        ? [Object.assign({ role: '' }, (old.contacts || [])[0] || {}, first)].concat(rest) : rest;
+      try {
+        state.vendors = await api('vendors', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ vendors: state.vendors }),
+        });
+        refreshVendorSelects();
+        renderVendors();
+        renderInventory();
+        if (state.job) renderJob();
+        toast(v.name + ' saved');
+        closeVendorDialog(state.vendors.find((x) => x.id === v.id) || v);
+      } catch (err) { Object.assign(v, old); toast(err.message, true); }
+      return;
+    }
     try {
       const r = await api('vendors/new', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ vendor }),
@@ -2447,7 +2524,7 @@ function bindAccounts() {
 function receiveQR(preset) {
   const p = preset || {};
   if (p.accountId) $('#rcvAccount').value = p.accountId;
-  if (p.amount != null) $('#rcvAmount').value = p.amount;
+  if (p.amount != null) $('#rcvAmount').value = Calc.group(p.amount);
   if (p.note != null) $('#rcvNote').value = p.note;
 
   const acc = state.accounts.find((a) => a.id === $('#rcvAccount').value);
@@ -2587,8 +2664,8 @@ function renderPayments() {
         '<div class="pay-rows">' + rows + '</div>' +
         '<div class="pay-add">' +
           '<label>Date<input type="date" class="p-date" value="' + today + '"></label>' +
-          '<label>Amount<input type="number" step="any" min="0" class="p-amount" placeholder="' +
-            (s.balance > 0 ? s.balance : '0') + '"></label>' +
+          '<label>Amount<input type="text" inputmode="decimal" autocomplete="off" class="p-amount money" placeholder="' +
+            (s.balance > 0 ? Calc.group(s.balance) : '0') + '"></label>' +
           '<label>Method<select class="p-method">' + opts(state.methods) + '</select></label>' +
           '<label>Received by<select class="p-by">' + opts(state.receivers) + '</select></label>' +
           '<label>Note<input class="p-note" placeholder="Optional"></label>' +
@@ -2785,7 +2862,8 @@ function renderSaved() {
         const when = s.schedule && s.schedule.date ? fmtDate(s.schedule.date) : (s.eventDate || '');
         const n = nextAction(s);
         const sig = Jobs.signal(s, todayIso());
-        return '<div class="job-card sig-' + sig.level + '" draggable="true" data-col="' + esc(s.column || 'estimate') +
+        return '<div class="job-card sig-' + sig.level + (state.job && state.job.id === s.id ? ' is-open' : '') +
+          '" draggable="true" data-col="' + esc(s.column || 'estimate') +
           '" data-id="' + esc(s.id) + '" title="Drag to another column to move it">' +
           '<span class="chip chip-' + sig.level + '"><i class="dot ' + sig.level + '"></i>' + esc(sig.text) + '</span>' +
           '<span class="job-card-top"><b>' + esc(s.client || 'Untitled') + '</b></span>' +
@@ -2829,6 +2907,8 @@ async function openJob(id, scrollTo) {
     $('#jobsBoard').hidden = true;
     $('#jobDetail').hidden = false;
     renderJob();
+    renderSaved();   // marks the open job in the list beside it
+    $('#jobDetail').scrollTop = 0;
     const sec = scrollTo && $('#jobDetail [data-step="' + scrollTo + '"]');
     if (sec && sec.tagName === 'DETAILS') sec.open = true;
     if (sec) sec.scrollIntoView({ block: 'start' });
@@ -2863,6 +2943,163 @@ function lockedNote(text) {
   return '<p class="step-locked">🔒 ' + esc(text) + '</p>';
 }
 
+/** "Tick lines, pick one vendor": shown once something is ticked. */
+function bulkBar() {
+  return '<div class="bulk-bar" hidden><b class="bulk-n"></b><span>Give them all one vendor:</span>' +
+    vendorPicker('bulk-vendor', '') +
+    '<button type="button" class="linkish bulk-clear">Untick all</button></div>';
+}
+
+/** Show the bar with the count, or hide it, for the list a tick sits in. */
+function updateBulk(scope) {
+  if (!scope) return;
+  const ticks = Array.from(scope.querySelectorAll('.bulk-tick'));
+  const n = ticks.filter((t) => t.checked).length;
+  const bar = scope.querySelector('.bulk-bar');
+  if (bar) {
+    bar.hidden = !n;
+    bar.querySelector('.bulk-n').textContent = n + ' ticked';
+  }
+  const all = scope.querySelector('.bulk-all');
+  if (all) { all.checked = n > 0 && n === ticks.length; all.indeterminate = n > 0 && n < ticks.length; }
+}
+
+function bindBulk() {
+  const scopeOf = (el) => el.closest('.job-step, #view-inventory');
+  document.addEventListener('change', (ev) => {
+    const t = ev.target;
+    if (t.classList.contains('bulk-all')) {
+      const scope = scopeOf(t);
+      scope.querySelectorAll('.bulk-tick').forEach((x) => { x.checked = t.checked; });
+      updateBulk(scope);
+    } else if (t.classList.contains('bulk-tick')) {
+      updateBulk(scopeOf(t));
+    } else if (t.classList.contains('bulk-vendor')) {
+      const id = t.value;
+      const scope = scopeOf(t);
+      const rows = Array.from(scope.querySelectorAll('.bulk-tick:checked'))
+        .map((x) => x.closest('.chk-row, .inv-row')).filter(Boolean);
+      // Set each line's own picker; the list then saves as it would for one.
+      rows.forEach((row) => {
+        const p = row.querySelector('.vpick');
+        if (p) setVendor(p.querySelector('input'), p.querySelector('.vpick-btn'), id);
+      });
+      const inInv = !!t.closest('#view-inventory');
+      toast(vendorLabel(id) + ' set on ' + rows.length + ' line' + (rows.length > 1 ? 's' : '') +
+        (inInv ? ' — press Save inventory to keep it' : ''));
+      if (inInv) {
+        scope.querySelectorAll('.bulk-tick').forEach((x) => { x.checked = false; });
+        const b = scope.querySelector('.bulk-bar .vpick');
+        setVendorQuiet(b, '');
+        updateBulk(scope);
+      }
+    }
+  });
+  document.addEventListener('click', (ev) => {
+    const c = ev.target.closest('.bulk-clear');
+    if (!c) return;
+    const scope = scopeOf(c);
+    scope.querySelectorAll('.bulk-tick, .bulk-all').forEach((x) => { x.checked = false; });
+    updateBulk(scope);
+  });
+}
+
+/** Reset a picker without telling anyone (no change event). */
+function setVendorQuiet(pick, id) {
+  if (!pick) return;
+  pick.querySelector('input').value = id;
+  const b = pick.querySelector('.vpick-btn');
+  b.textContent = vendorLabel(id);
+  b.classList.toggle('is-empty', !id);
+}
+
+// ── a card with just one button: the whole card is the button ─────────────
+
+const ONE_BTN_CARDS = '.next-banner, .job-step:not(details), .extras-box, .vb-row, .cal-up, .board-intro, .pay-doc-head';
+const CONTROLS = 'button, a[href], input:not([type="hidden"]), select, textarea, [contenteditable="true"], summary';
+
+function markOneButtonCards() {
+  $$(ONE_BTN_CARDS).forEach((card) => {
+    const ctrls = Array.from(card.querySelectorAll(CONTROLS)).filter((el) => el.offsetParent !== null);
+    const one = ctrls.length === 1 && ctrls[0].tagName === 'BUTTON' && !ctrls[0].disabled;
+    card.classList.toggle('one-btn', one);
+  });
+}
+
+function bindOneButtonCards() {
+  document.addEventListener('click', (ev) => {
+    const card = ev.target.closest('.one-btn');
+    if (!card || ev.target.closest(CONTROLS)) return;
+    const b = Array.from(card.querySelectorAll('button')).find((x) => x.offsetParent !== null);
+    if (b) b.click();
+  });
+  let t = 0;
+  new MutationObserver(() => { clearTimeout(t); t = setTimeout(markOneButtonCards, 60); })
+    .observe($('main'), { childList: true, subtree: true });
+}
+
+// ── amounts with Indian commas ─────────────────────────────────────────────
+//
+// Money boxes are text boxes, so they can show 1,25,000. Whatever is typed is
+// read with Calc.num (commas ignored); leaving the box tidies it into commas.
+
+function bindMoneyBoxes() {
+  document.addEventListener('focusout', (ev) => {
+    const t = ev.target;
+    if (!t.classList || !t.classList.contains('money')) return;
+    const raw = t.value.trim();
+    if (!raw) return;
+    const n = Calc.num(raw);
+    const tidy = n ? Calc.group(n) : '0';
+    if (tidy !== raw) t.value = tidy;
+  });
+  // Only digits, commas, a point and a minus get into a money box.
+  document.addEventListener('beforeinput', (ev) => {
+    const t = ev.target;
+    if (!t.classList || !t.classList.contains('money') || !ev.data) return;
+    if (/[^\d.,\-₹\s]/.test(ev.data)) ev.preventDefault();
+  });
+}
+
+// ── two columns ────────────────────────────────────────────────────────────
+//
+// On a wide screen the Jobs page shows the list beside the open job, and
+// Payments shows the list beside "Receive a payment". The writing page keeps
+// its own form-and-page layout. Remembered on this computer.
+
+const LAYOUT_KEY = 'estimate-builder-layout';
+
+function setLayout(two) {
+  document.body.classList.toggle('two-col', two);
+  $('#btnLayout .lay-txt').textContent = two ? '1 column' : '2 columns';
+  $('#btnLayout').classList.toggle('is-two', two);
+  try { localStorage.setItem(LAYOUT_KEY, two ? 'two' : 'one'); } catch (_) {}
+}
+
+function bindLayout() {
+  let saved = 'two';
+  try { saved = localStorage.getItem(LAYOUT_KEY) || 'two'; } catch (_) {}
+  setLayout(saved === 'two');
+  $('#btnLayout').addEventListener('click', () => setLayout(!document.body.classList.contains('two-col')));
+  document.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-click]');
+    if (b) $(b.dataset.click).click();
+  });
+}
+
+// ── quick invoice ──────────────────────────────────────────────────────────
+
+function startQuickInvoice() {
+  state.estimate = JSON.parse(JSON.stringify(state.blank));
+  state.estimate.title = 'INVOICE';
+  state.estimate.items = [blankItem(true)];
+  state.ctx = { jobId: null, kind: 'quick' };
+  saveCtx();
+  fillForm();
+  showView('editor');
+  toast('Quick invoice — fill it in and press Save');
+}
+
 /** Under the invoice: the separate bill for extras asked for at the event. */
 function extrasBlock(job) {
   if (!job.extras) {
@@ -2890,7 +3127,7 @@ function payForm(prefix, amount, who, whoLabel) {
   const opts = (arr) => arr.map((x) => '<option>' + esc(x) + '</option>').join('');
   return '<div class="mini-form" data-form="' + prefix + '">' +
     '<label>Date<input type="date" class="f-date" value="' + new Date().toISOString().slice(0, 10) + '"></label>' +
-    '<label>Amount ₹<input type="number" step="any" min="0" class="f-amount" value="' + (amount > 0 ? amount : '') + '"></label>' +
+    '<label>Amount ₹<input type="text" inputmode="decimal" autocomplete="off" class="f-amount money" value="' + Calc.group(amount > 0 ? amount : 0) + '"></label>' +
     '<label>Paid by<select class="f-method">' + opts(state.methods) + '</select></label>' +
     '<label>' + whoLabel + '<select class="f-who">' + opts(state.receivers) + '</select></label>' +
     '<label class="grow">Note<input class="f-note" placeholder="Optional"></label>' +
@@ -2997,16 +3234,17 @@ function renderJob() {
         '<div class="step-actions"><button type="button" class="btn btn-primary" data-act="make-checklist">Make the booking list</button></div>';
     } else {
       const statusOpts = (v) => Jobs.CHECK_STATUS.map((x) => '<option' + (x === v ? ' selected' : '') + '>' + x + '</option>').join('');
-      conf += '<div class="chk-table"><div class="chk-head"><span>Item</span><span>Qty</span><span>We charge</span>' +
+      conf += bulkBar() + '<div class="chk-table"><div class="chk-head"><span><label class="tick-all">' +
+        '<input type="checkbox" class="bulk-all" title="Tick every line"> Item</label></span><span>Qty</span><span>We charge</span>' +
         '<span>Vendor</span><span>Vendor cost</span><span>Status</span><span>Note</span></div>' +
         job.checklist.map((r, i) => '<div class="chk-row status-' + esc(String(r.status).toLowerCase()) + '" data-i="' + i + '">' +
-          '<span class="chk-desc" title="' + esc(r.desc) + '">' + (r.extra ? '<i class="tag-extra">Extra</i> ' : '') +
+          '<span class="chk-desc" title="' + esc(r.desc) + '"><input type="checkbox" class="bulk-tick" title="Tick to set a vendor for several lines at once"> ' + (r.extra ? '<i class="tag-extra">Extra</i> ' : '') +
             esc(r.desc.split('\n')[0]) + '</span>' +
           '<span class="num">' + esc(r.unit || (r.qty || '')) + '</span>' +
           '<span class="num">' + (r.sell ? Calc.inr(r.sell) : '') + '</span>' +
           vendorPicker('c-vendor', r.vendorId) +
           '<label class="chk-cell"><span class="m-only">Vendor cost</span>' +
-            '<input class="c-cost num" type="number" step="any" value="' + (r.cost || '') + '" placeholder="0"></label>' +
+            '<input class="c-cost num money" type="text" inputmode="decimal" autocomplete="off" value="' + Calc.group(r.cost) + '" placeholder="0"></label>' +
           '<label class="chk-cell"><span class="m-only">Status</span><select class="c-status">' + statusOpts(r.status) + '</select></label>' +
           '<label class="chk-cell chk-note"><span class="m-only">Note</span>' +
             '<input class="c-note" value="' + esc(r.note || '') + '" placeholder="—"></label>' +
@@ -3355,6 +3593,11 @@ function bindJobs() {
     moveJob(d.id, d.from, col.dataset.col);
   });
   $('#btnNewJob').addEventListener('click', () => $('#btnNew').click());
+  $('#btnQuick').addEventListener('click', () => {
+    if (document.body.dataset.view === 'editor' &&
+      !confirm('Start a quick invoice? Unsaved changes will be lost.')) return;
+    startQuickInvoice();
+  });
   $('#btnOpenWord').addEventListener('click', () => $('#fileInput').click());
 
   $('#jobDetail').addEventListener('change', (ev) => {
@@ -3368,7 +3611,7 @@ function bindJobs() {
   // The booking list saves itself: a vendor or status picked is kept at once.
   let chkTimer = 0;
   $('#jobDetail').addEventListener('change', (ev) => {
-    if (!ev.target.closest('.chk-row') || !state.job) return;
+    if (!ev.target.closest('.chk-row') || !state.job || ev.target.classList.contains('bulk-tick')) return;
     const redraw = ev.target.classList.contains('c-vendor') || ev.target.classList.contains('c-status');
     clearTimeout(chkTimer);
     chkTimer = setTimeout(async () => {
@@ -3748,6 +3991,27 @@ function bindActions() {
       });
       state.estimate.id = r.id;
       state.estimate.customerId = r.customerId || '';
+      if (c.kind === 'quick') {
+        // Every step at once: quotation, confirmed, booking list, invoice. From
+        // here the editor holds the invoice, so later saves go to it.
+        const job = await api('estimates/' + r.id + '/quick', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+        });
+        state.estimate = Object.assign(Jobs.docOf(job.invoice), {});
+        state.ctx = { jobId: r.id, kind: 'invoice' };
+        saveCtx();
+        histRekey();
+        fillForm();
+        state.inventory = r.inventory || state.inventory;
+        state.customers = r.customers || state.customers;
+        state.saved = await api('estimates');
+        renderInventory();
+        renderCustomers();
+        renderSaved();
+        renderPayments();
+        toast('Invoice made — the job is under Invoiced, ready for payments');
+        return;
+      }
       state.ctx = { jobId: r.id, kind: 'estimate' };
       saveCtx();
       histRekey();
@@ -3875,6 +4139,10 @@ async function boot() {
   bindBackup();
   bindVendorDialog();
   bindVendorPicker();
+  bindBulk();
+  bindOneButtonCards();
+  bindMoneyBoxes();
+  bindLayout();
   bindWhatsAppSend();
   bindHistory();
   bindPageTools();

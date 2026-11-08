@@ -29,6 +29,12 @@
     <button type="button" class="tab tab-minor" data-view="backup">Backup</button>
   </nav>
 
+  <div class="actions not-editor">
+    <button type="button" id="btnLayout" class="btn btn-layout" title="Switch between one and two columns">
+      <span class="lay-ico" aria-hidden="true"></span><span class="lay-txt">2 columns</span></button>
+    <button type="button" id="btnQuick" class="btn btn-quick" title="Write an invoice straight away — no estimate, quotation or confirming">⚡ Quick invoice</button>
+  </div>
+
   <div class="actions editor-only">
     <button type="button" id="btnNew" class="btn">New<span class="long"> estimate</span></button>
     <button type="button" id="btnOpen" class="btn">Open<span class="long"> .docx</span></button>
@@ -135,7 +141,7 @@
           </label>
           <label class="pct">@ <input type="number" id="f-proPercent" min="0" max="100" step="0.01" value="10"> %</label>
         </div>
-        <label class="pct discount-l">Discount ₹ <input type="number" id="f-discount" min="0" step="any" placeholder="0"></label>
+        <label class="pct discount-l">Discount ₹ <input type="text" inputmode="decimal" autocomplete="off" class="money" id="f-discount" placeholder="0"></label>
         <dl class="totals">
           <dt>Total</dt><dd id="t-subtotal">0.00</dd>
           <dt id="t-proLabel">Professional Charges @ 10%</dt><dd id="t-professional">0.00</dd>
@@ -147,7 +153,7 @@
         <div class="target">
           <div class="target-row">
             <span class="target-label">Make the Grand Total ₹</span>
-            <input type="number" id="f-target" step="any" min="0" placeholder="2,00,000">
+            <input type="text" inputmode="decimal" autocomplete="off" class="money" id="f-target" placeholder="2,00,000">
             <button type="button" id="btnTarget" class="btn btn-sm">Apply</button>
             <button type="button" id="btnTargetUndo" class="btn btn-sm" hidden>Undo</button>
           </div>
@@ -198,8 +204,11 @@
   <section class="view" id="view-inventory">
     <div class="card wide">
       <h2>Inventory <span class="hint">Rate is what you charge per unit; vendor cost is what the vendor charges you</span></h2>
+      <div class="bulk-bar" hidden><b class="bulk-n"></b><span>Give them all one vendor:</span>
+        <span class="vpick"><input type="hidden" class="bulk-vendor" value=""><button type="button" class="vpick-btn is-empty">Choose vendor…</button></span>
+        <button type="button" class="linkish bulk-clear">Untick all</button></div>
       <div class="inv-head">
-        <span>Item</span><span>Unit</span><span>Rate</span><span>Category</span>
+        <span><input type="checkbox" class="bulk-all" title="Tick every item"></span><span>Item</span><span>Unit</span><span>Rate</span><span>Category</span>
         <span>Vendor</span><span>Vendor cost</span><span></span>
       </div>
       <div id="inventory"></div>
@@ -220,7 +229,7 @@
           <select id="rcvAccount"></select>
         </label>
         <label>Amount
-          <input type="number" id="rcvAmount" step="any" min="0" placeholder="0.00">
+          <input type="text" inputmode="decimal" autocomplete="off" class="money" id="rcvAmount" placeholder="0">
         </label>
         <label>Note <span class="opt">optional</span>
           <input id="rcvNote" maxlength="50" placeholder="e.g. CE 1639 / 2026 advance">
@@ -312,6 +321,9 @@
         <button type="button" class="linkish" id="btnOpenWord">Open an existing Word file</button></p>
     </div>
     <div class="card job-detail" id="jobDetail" hidden></div>
+    <div class="job-empty" id="jobEmpty"><p><b>Pick a job on the left</b> to see it here.</p>
+      <p>Or start one: <button type="button" class="btn btn-primary" data-click="#btnNewJob">+ New estimate</button>
+      <button type="button" class="btn btn-quick" data-click="#btnQuick">⚡ Quick invoice</button></p></div>
   </section>
 
   <!-- ─────────────────────────────  CALENDAR  ─────────────────────────── -->
@@ -396,7 +408,7 @@
 <div class="modal" id="venModal" hidden>
   <form class="modal-card ven-card" id="venForm" autocomplete="off">
     <button type="button" class="modal-close" id="venClose" aria-label="Close">✕</button>
-    <h3>New vendor</h3>
+    <h3 id="venTitle">New vendor</h3>
     <label>Name <input id="nv-name" required placeholder="e.g. Sri Balaji Sounds"></label>
     <label>What they supply <input id="nv-service" placeholder="e.g. Sound system, mics" list="vendor-services"></label>
     <label>Category <input id="nv-category" placeholder="e.g. Sound" list="vendor-cats"></label>
@@ -409,7 +421,7 @@
     <p class="hint ven-more">More contact people can be added on the Vendors page.</p>
     <div class="ven-actions">
       <button type="button" class="btn" id="venCancel">Cancel</button>
-      <button type="submit" class="btn btn-primary">Add vendor</button>
+      <button type="submit" class="btn btn-primary" id="venSubmit">Add vendor</button>
     </div>
   </form>
 </div>
