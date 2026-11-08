@@ -248,6 +248,14 @@ function renderItems() {
 
   state.estimate.items.forEach((item, i) => {
     const n = item.numbered !== false ? String(++serial) : '—';
+    if (item.pageBreak && i > 0) {
+      const tag = document.createElement('div');
+      tag.className = 'break-tag';
+      tag.dataset.index = i;
+      tag.innerHTML = '<span>✂ New page starts here</span>' +
+        '<button type="button" class="linkish unbreak" title="Remove this page break">Remove</button>';
+      host.appendChild(tag);
+    }
     const row = document.createElement('div');
     row.className = 'item-row' + (item.numbered === false ? ' is-note' : '');
     row.dataset.index = i;
@@ -263,7 +271,11 @@ function renderItems() {
       '<input class="num amount' + (item.manualAmount ? ' is-manual' : '') + '" type="number" step="any" ' +
         'title="' + (item.manualAmount ? 'Fixed manually — clear to go back to Qty × Rate' : 'Qty × Rate') + '" ' +
         'value="' + Calc.lineAmount(item) + '">' +
-      '<button type="button" class="btn-icon danger del" title="Remove line">✕</button>';
+      '<span class="row-tools">' +
+        '<button type="button" class="btn-icon cut' + (item.pageBreak && i > 0 ? ' is-on' : '') + '" ' +
+          'title="' + (item.pageBreak && i > 0 ? 'Remove the page break before this line' : 'Start a new page from this line') + '">✂</button>' +
+        '<button type="button" class="btn-icon danger del" title="Remove line">✕</button>' +
+      '</span>';
     applyEditorStyle(row.querySelector('.desc'), item.style);
     if (state.fmt && state.fmt.kind === 'item' && state.fmt.index === i) row.classList.add('is-fmt');
     host.appendChild(row);
@@ -777,6 +789,12 @@ function bindItems() {
   });
 
   host.addEventListener('click', (ev) => {
+    const cut = ev.target.closest('.cut, .unbreak');
+    if (cut) {
+      const el = cut.closest('[data-index]');
+      togglePageBreak(Number(el.dataset.index));
+      return;
+    }
     if (ev.target.classList.contains('del')) {
       const row = ev.target.closest('.item-row');
       state.estimate.items.splice(Number(row.dataset.index), 1);
@@ -860,6 +878,24 @@ function autofillFromInventory(item, input) {
   if (!item.rate) { item.rate = Calc.num(match.rate); row.querySelector('.rate').value = match.rate; }
   if (!item.qty) { item.qty = 1; row.querySelector('.qty').value = 1; }
   syncRowAmount(row, item);
+}
+
+// ── choosing where pages break ─────────────────────────────────────────────
+//
+// ✂ on a line (in the form or beside it on the page) makes that line start a
+// new page; ✂ again removes the break. Pages still break by themselves when
+// one fills up. The Word file and printouts break in the same places.
+
+function togglePageBreak(i) {
+  const item = state.estimate.items[i];
+  if (!item) return;
+  if (i === 0) { toast('The first line already starts page 1.'); return; }
+  item.pageBreak = !item.pageBreak;
+  if (!item.pageBreak) delete item.pageBreak;
+  renderItems();
+  refresh();
+  const label = String(item.desc || '').split('\n')[0].trim().slice(0, 40);
+  toast(item.pageBreak ? 'New page now starts at “' + (label || 'line ' + (i + 1)) + '”' : 'Page break removed');
 }
 
 // ── deleting a whole page ──────────────────────────────────────────────────
@@ -1232,6 +1268,11 @@ function paginate(e) {
     if (IR.unit != null) bodies[IR.unit] = { html: ml(Calc.unitText(item)), cls: 'c', style: itemSt };
     // A zero line prints an empty Cost cell, as the source documents do.
     bodies[IR.cost] = { html: amount !== 0 ? Calc.inr(amount) : '', cls: 'doc-money', style: itemSt };
+    // ✂ in the margin, in the row's first cell whatever the layout.
+    const on = item.pageBreak && itemIndex > 0;
+    bodies[0] = Object.assign({ html: '' }, bodies[0] || {});
+    bodies[0].html = '<button type="button" class="split-btn' + (on ? ' is-on' : '') + '" data-item="' + itemIndex + '" title="' +
+      (on ? 'Remove the page break here' : 'Start a new page from this line') + '">✂</button>' + (bodies[0].html || '');
     rows.push(rowOf(L.item, bodies, rowIdx % 2 === 1, 'doc-row-item'));
     groups.push(rows.length);
     meta.push({ kind: 'item', index: itemIndex });
@@ -1319,7 +1360,8 @@ function paginate(e) {
     units.forEach((u, i) => {
       // A unit that doesn't fit starts a new page — unless the page is empty, in
       // which case it has to go here regardless (taller than a whole page).
-      if (current.length && used + u.h > room) {
+      const chosen = u.meta && u.meta.kind === 'item' && e.items[u.meta.index] && e.items[u.meta.index].pageBreak;
+      if (current.length && (used + u.h > room || chosen)) {
         pages.push(current);
         contents.push(what);
         breaks.push(i);
@@ -3689,7 +3731,9 @@ async function boot() {
   bindActions();
   $('#page').addEventListener('click', (ev) => {
     const b = ev.target.closest('.page-del');
-    if (b) deletePage(Number(b.dataset.page));
+    if (b) { deletePage(Number(b.dataset.page)); return; }
+    const s = ev.target.closest('.split-btn');
+    if (s) togglePageBreak(Number(s.dataset.item));
   });
   $$('.m-switch button').forEach((b) => b.addEventListener('click', () => {
     document.body.dataset.pane = b.dataset.pane;

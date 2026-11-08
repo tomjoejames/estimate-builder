@@ -1626,3 +1626,35 @@ details.job-step { padding: 10px 18px; background: #fbfcfd; }
 }
 .page .page-del:hover { opacity: 1; background: #fde8e8; }
 @media print { .page .page-del { display: none !important; } }
+
+/* ── choosing page breaks ────────────────────────────────────────────── */
+
+.item-row .row-tools { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: 2px; }
+.item-row .row-tools .del { margin-top: 0; }
+.item-row .cut { font-size: 13px; color: #8a95a2; }
+.item-row .cut:hover { color: var(--accent); background: #e6f1f6; }
+.item-row .cut.is-on { color: #fff; background: var(--accent); }
+@container (max-width: 640px) {
+  .item-row .row-tools { grid-column: 6; grid-row: 1 / span 2; }
+}
+.break-tag {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin: 8px 0 2px; padding: 5px 10px; border-radius: 6px;
+  border: 1.5px dashed var(--accent); background: #eaf4f8; color: #0c5570;
+  font-size: 13px; font-weight: 600;
+}
+.break-tag .unbreak { font-size: 13px; font-weight: 500; }
+
+/* On the page: ✂ in the margin beside each line, never printed. */
+.doc-table td.first { position: relative; }
+.split-btn {
+  position: absolute; left: -5.4mm; top: 50%; transform: translateY(-50%);
+  width: 5mm; height: 5mm; padding: 0; border: 0.3mm solid #b9c3cc; border-radius: 1mm;
+  background: #fff; color: #6b7684; font-size: 3.2mm; line-height: 1; cursor: pointer;
+  opacity: 0; transition: opacity 0.12s;
+}
+.doc-row-item:hover .split-btn, .split-btn.is-on, .split-btn:focus { opacity: 1; }
+.split-btn.is-on { background: var(--accent); border-color: var(--accent); color: #fff; }
+@media (hover: none) { .split-btn { opacity: 0.55; } }
+#measure .split-btn { display: none; }
+@media print { .split-btn { display: none !important; } }
