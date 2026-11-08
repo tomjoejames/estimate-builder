@@ -169,6 +169,13 @@
     <div class="pane pane-preview">
       <div class="preview-bar">
         <span>Live preview <small id="pageCount"></small></span>
+        <span class="page-tools">
+          <label class="switch" title="Print the company seal under the signature">
+            <input type="checkbox" id="tSeal" checked><span>Seal</span></label>
+          <label class="switch" title="Shrink all the text by the same amount so the whole document fits on one page">
+            <input type="checkbox" id="tFit"><span>Fit on one page</span></label>
+          <small class="fit-note" id="fitNote" hidden></small>
+        </span>
         <span class="preview-bar-right">
           <a id="fontNote" class="font-note" hidden
              title="Word renders these documents in Calibri. It isn't installed here, so the preview uses a wider substitute and wraps a little more than Word will. The downloaded .docx is unaffected — it names the font, so Word gets it right. To make the preview exact, install a metric-compatible copy: brew install --cask font-carlito">Calibri not installed</a>

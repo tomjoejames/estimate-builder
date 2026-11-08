@@ -294,13 +294,16 @@ function renderItems() {
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
+// Font scale while laying out a document ("Fit on one page"); 1 otherwise.
+let fontK = 1;
+
 function runCss(r) {
   let css = '';
   if (r.b) css += 'font-weight:700;';
   if (r.i) css += 'font-style:italic;';
   if (r.u) css += 'text-decoration:underline;';
   if (HEX.test(r.color || '')) css += 'color:' + r.color + ';';
-  if (Number(r.size) >= 6 && Number(r.size) <= 72) css += 'font-size:' + Number(r.size) + 'pt;';
+  if (Number(r.size) >= 6 && Number(r.size) <= 72) css += 'font-size:' + (Number(r.size) * fontK).toFixed(2) + 'pt;';
   return css;
 }
 
@@ -880,6 +883,40 @@ function autofillFromInventory(item, input) {
   syncRowAmount(row, item);
 }
 
+// ── seal and "fit on one page" switches (above the preview) ────────────────
+
+function renderPageTools(r) {
+  const e = state.estimate;
+  const seal = $('#tSeal');
+  if (!seal) return;
+  seal.checked = e.showSeal !== false;
+  $('#tFit').checked = !!e.fitOnePage;
+  const note = $('#fitNote');
+  if (e.fitOnePage && r) {
+    const pct = Math.round((r.scale || 1) * 100);
+    note.textContent = r.tooBig ? 'Too much for one page even at 50% — still ' + r.count + ' pages'
+      : pct < 100 ? 'Text at ' + pct + '%' : 'Already fits';
+    note.classList.toggle('warn', !!r.tooBig);
+    note.hidden = false;
+  } else {
+    note.hidden = true;
+  }
+}
+
+function bindPageTools() {
+  $('#tSeal').addEventListener('change', (ev) => {
+    state.estimate.showSeal = ev.target.checked;
+    $('#f-showSeal').checked = ev.target.checked;
+    refresh();
+  });
+  $('#tFit').addEventListener('change', (ev) => {
+    if (ev.target.checked) state.estimate.fitOnePage = true;
+    else delete state.estimate.fitOnePage;
+    refresh();
+    toast(ev.target.checked ? 'Fitting everything on one page — text shrinks to fit' : 'Back to normal text size');
+  });
+}
+
 // ── choosing where pages break ─────────────────────────────────────────────
 //
 // ✂ on a line (in the form or beside it on the page) makes that line start a
@@ -1131,7 +1168,7 @@ function styleCss(st) {
   if (st.i) css += 'font-style:italic;';
   if (st.u) css += 'text-decoration:underline;';
   if (/^#[0-9a-fA-F]{6}$/.test(st.color || '')) css += 'color:' + st.color + ';';
-  if (Number(st.size) >= 6 && Number(st.size) <= 72) css += 'font-size:' + Number(st.size) + 'pt;';
+  if (Number(st.size) >= 6 && Number(st.size) <= 72) css += 'font-size:' + (Number(st.size) * fontK).toFixed(2) + 'pt;';
   return css;
 }
 
@@ -1148,6 +1185,8 @@ function renderPreview() {
   const r = paginate(state.estimate);
   state.breaks = r.breaks;
   state.fills = r.fills;
+  state.fontScale = r.scale || 1;
+  renderPageTools(r);
   state.pageContents = r.contents;
   $('#page').innerHTML = r.html;
   const label = $('#pageCount');
@@ -1160,7 +1199,40 @@ function renderPreview() {
  * are, and `breaks` — which rows start a new page (lines are 0..n-1, then the
  * totals block, then the notes) — so the .docx breaks in the same places.
  */
+/**
+ * Lay a document out on pages. With "Fit on one page" on, the text is shrunk —
+ * every size by the same factor — to the largest size at which everything fits
+ * on one page (found by halving the gap), leaving a little slack for Word.
+ */
 function paginate(e) {
+  if (!e.fitOnePage) return layoutAt(e, 1);
+  const full = layoutAt(e, 1, { ignoreBreaks: true, slack: 0.97 });
+  if (full.count === 1) return full;
+  let lo = 0.5;
+  let hi = 1;
+  let best = null;
+  for (let n = 0; n < 7; n++) {
+    const mid = (lo + hi) / 2;
+    const r = layoutAt(e, mid, { ignoreBreaks: true, slack: 0.97 });
+    if (r.count === 1) { best = r; lo = mid; } else hi = mid;
+  }
+  if (best) return best;
+  const smallest = layoutAt(e, 0.5, { ignoreBreaks: true, slack: 0.97 });
+  smallest.tooBig = true;   // still more than a page at half size
+  return smallest;
+}
+
+function layoutAt(e, k, opts) {
+  const o = opts || {};
+  fontK = k;
+  try {
+    return Object.assign(layoutPages(e, o), { scale: k });
+  } finally {
+    fontK = 1;
+  }
+}
+
+function layoutPages(e, o) {
   const t = Calc.totals(e);
   const L = layoutOf(e);
 
@@ -1173,7 +1245,7 @@ function paginate(e) {
   // Word stores sizes in half-points; the documents disagree on them, so the
   // preview uses whatever the open document actually specifies.
   const SZ = L.sizes || FALLBACK_LAYOUT.sizes;
-  const pt = (half) => 'font-size:' + (half / 2) + 'pt;';
+  const pt = (half) => 'font-size:' + (half / 2 * fontK).toFixed(2) + 'pt;';
 
   /** Render one row from a cell-spec run; unnamed positions become spacers. */
   const rowOf = (specs, bodies, band, cls) => {
@@ -1301,7 +1373,9 @@ function paginate(e) {
   let sigHtml = '';
   sig.forEach((line, i) => {
     sigHtml += '<span class="seal-line">' + (esc(line) || '&nbsp;') + '</span>';
-    if (i === 0 && e.showSeal !== false) sigHtml += '<img class="seal" src="assets/seal.png" alt="">';
+    if (i === 0 && e.showSeal !== false) {
+      sigHtml += '<img class="seal" src="assets/seal.png" alt=""' + (fontK < 1 ? ' style="width:' + (45 * fontK).toFixed(1) + 'mm"' : '') + '>';
+    }
   });
   // Terms and signature are separate units — each moves to the next page on
   // its own, as in the .docx.
@@ -1359,7 +1433,7 @@ function paginate(e) {
     units.forEach((u, i) => {
       // A unit that doesn't fit starts a new page — unless the page is empty, in
       // which case it has to go here regardless (taller than a whole page).
-      const chosen = u.meta && u.meta.kind === 'item' && e.items[u.meta.index] && e.items[u.meta.index].pageBreak;
+      const chosen = !o.ignoreBreaks && u.meta && u.meta.kind === 'item' && e.items[u.meta.index] && e.items[u.meta.index].pageBreak;
       if (current.length && (used + u.h > room || chosen)) {
         spare.push(used + u.h > room ? 0 : Math.max(0, room - used));
         pages.push(current);
@@ -1377,12 +1451,13 @@ function paginate(e) {
     return { pages, contents, breaks, spare };
   };
 
-  let laid = deal(BODY_HEIGHT_PX - headH - 2);
+  const slack = o.slack || 1;
+  let laid = deal((BODY_HEIGHT_PX - headH - 2) * slack);
   if (laid.pages.length > 1) {
     // More than one page: every page carries "Page n of m", which takes a line.
     measure.innerHTML = tableOpen + '<thead>' + headFor('Page 9 of 9') + '</thead></table>';
     const labelled = measure.querySelector('thead').getBoundingClientRect().height;
-    laid = deal(BODY_HEIGHT_PX - labelled - 2);
+    laid = deal((BODY_HEIGHT_PX - labelled - 2) * slack);
   }
   const pages = laid.pages;
   const of = pages.length;
@@ -3038,11 +3113,11 @@ const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingm
 
 /** The Word file for a document, as { blob, name }. */
 async function docFile(doc) {
-  const lay = doc === state.estimate ? { breaks: state.breaks, fills: state.fills } : paginate(doc);
+  const lay = doc === state.estimate ? { breaks: state.breaks, fills: state.fills, scale: state.fontScale } : paginate(doc);
   const res = await fetch('/api/export', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ estimate: doc, breaks: lay.breaks, fills: lay.fills }),
+    body: JSON.stringify({ estimate: doc, breaks: lay.breaks, fills: lay.fills, fontScale: lay.scale || 1 }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -3128,11 +3203,11 @@ function saveBlob(blob, name) {
 
 async function downloadDoc(doc) {
   // Break the Word file's pages where the preview breaks them.
-  const lay = doc === state.estimate ? { breaks: state.breaks, fills: state.fills } : paginate(doc);
+  const lay = doc === state.estimate ? { breaks: state.breaks, fills: state.fills, scale: state.fontScale } : paginate(doc);
   const res = await fetch('/api/export', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ estimate: doc, breaks: lay.breaks, fills: lay.fills }),
+    body: JSON.stringify({ estimate: doc, breaks: lay.breaks, fills: lay.fills, fontScale: lay.scale || 1 }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -3737,6 +3812,7 @@ async function boot() {
   bindVendorPicker();
   bindWhatsAppSend();
   bindHistory();
+  bindPageTools();
   bindActions();
   $('#page').addEventListener('click', (ev) => {
     const b = ev.target.closest('.page-del');
