@@ -2863,6 +2863,7 @@ async function moveJob(id, from, to) {
 function renderSaved() {
   const host = $('#jobsList');
   if (!host) return;
+  if (cele.seen) noteMilestones(state.saved);
   const q = state.jobSearch.trim().toLowerCase();
   const only = state.jobFilter && KPI_FILTERS[state.jobFilter];
   const list = state.saved.filter((s) => (!q ||
@@ -3660,6 +3661,169 @@ function bookingBar(job) {
   ]) + '</div>';
 }
 
+// ── celebrations ───────────────────────────────────────────────────────────
+//
+// When a job reaches a milestone — a new estimate, a quotation, the customer's
+// yes, the invoice, paid in full, the job complete — a short card and a burst
+// of confetti. Spotted by comparing each job's steps with what was last seen,
+// so it works whichever button (or page) moved it on. Can be switched off.
+
+const CELE_KEY = 'estimate-builder-celebrate';
+const cele = { seen: null, timer: 0 };
+
+const MILESTONES = {
+  estimate: { icon: '📝', title: 'Estimate saved!', text: 'A great start. Turn it into a quotation when the customer is ready.', burst: 60 },
+  quotation: { icon: '📨', title: 'Quotation ready!', text: 'Send it across — fingers crossed for a yes.', burst: 90 },
+  confirmed: { icon: '🤝', title: 'Work confirmed!', text: 'The customer said yes. The date is on the calendar — time to book vendors.', burst: 160 },
+  invoice: { icon: '🧾', title: 'Invoice raised!', text: 'Nearly there. Now to collect the payment.', burst: 110 },
+  received: { icon: '💰', title: 'Paid in full!', text: 'Every rupee is in. Well done!', burst: 180 },
+  done: { icon: '🏆', title: 'Job complete!', text: 'Paid in full and every vendor settled. Brilliant work!', burst: 240 },
+};
+const MILESTONE_ORDER = ['estimate', 'quotation', 'confirmed', 'invoice', 'received', 'done'];
+
+function celebrationsOn() {
+  try { return localStorage.getItem(CELE_KEY) !== 'off'; } catch (_) { return true; }
+}
+
+/** What a job has reached, from its six step flags (+ whether it's all done). */
+function reachedOf(steps, column) {
+  const s = steps || [];
+  return { estimate: true, quotation: !!s[1], confirmed: !!s[2], invoice: !!s[3], received: !!s[4], done: column === 'done' };
+}
+
+/**
+ * Compare jobs with what was last seen; celebrate the biggest new milestone.
+ * The very first look only takes note — nothing is celebrated on opening the app.
+ */
+function noteMilestones(list) {
+  const first = !cele.seen;
+  if (first) cele.seen = {};
+  let best = null;
+  let who = '';
+  for (const j of list) {
+    const now = reachedOf(j.steps, j.column);
+    const was = cele.seen[j.id];
+    cele.seen[j.id] = now;
+    if (first) continue;
+    const fresh = MILESTONE_ORDER.filter((k) => now[k] && !(was && was[k]));
+    if (!fresh.length) continue;
+    const top = fresh[fresh.length - 1];
+    if (!best || MILESTONE_ORDER.indexOf(top) > MILESTONE_ORDER.indexOf(best)) { best = top; who = j.client || ''; }
+  }
+  if (best) celebrate(best, who);
+}
+
+/** The same check for the job open on screen, from its full record. */
+function noteJobMilestone(job) {
+  if (!job || !cele.seen) return;
+  const st = Jobs.steps(job, state.vendors);
+  noteMilestones([{ id: job.id, steps: st.list.map((x) => x.done), column: st.column, client: job.customerName }]);
+}
+
+function celebrate(key, who) {
+  const m = MILESTONES[key];
+  if (!m || !celebrationsOn()) return;
+  const host = $('#celebrate');
+  host.innerHTML = '<div class="cele-card" role="status" aria-live="polite">' +
+    '<div class="cele-icon" aria-hidden="true">' + m.icon + '</div>' +
+    '<h3>' + esc(m.title) + '</h3>' +
+    (who ? '<p class="cele-who">' + esc(who) + '</p>' : '') +
+    '<p>' + esc(m.text) + '</p>' +
+    '<div class="cele-actions"><button type="button" class="btn btn-primary cele-ok">Thanks!</button>' +
+    '<button type="button" class="linkish cele-off">Turn off celebrations</button></div></div>';
+  host.hidden = false;
+  host.classList.remove('is-out');
+  clearTimeout(cele.timer);
+  cele.timer = setTimeout(closeCelebration, key === 'done' || key === 'received' ? 6000 : 4500);
+  const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!calm) confetti(m.burst);
+}
+
+function closeCelebration() {
+  const host = $('#celebrate');
+  if (!host || host.hidden) return;
+  host.classList.add('is-out');
+  setTimeout(() => { host.hidden = true; host.classList.remove('is-out'); }, 260);
+}
+
+/** A burst of confetti from both sides, falling under gravity. No libraries. */
+function confetti(count) {
+  const cv = document.createElement('canvas');
+  cv.className = 'confetti';
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const W = window.innerWidth;
+  const H = window.innerHeight;
+  cv.width = W * dpr;
+  cv.height = H * dpr;
+  document.body.appendChild(cv);
+  const ctx = cv.getContext('2d');
+  ctx.scale(dpr, dpr);
+  const colors = ['#0c6b8a', '#2e9a5a', '#c77d00', '#3b6fd0', '#c00000', '#e0a33a', '#7a5bd0'];
+  const bits = [];
+  for (let i = 0; i < count; i++) {
+    const left = i % 2 === 0;
+    bits.push({
+      x: left ? -10 : W + 10,
+      y: H * (0.35 + Math.random() * 0.35),
+      vx: (left ? 1 : -1) * (5 + Math.random() * 9),
+      vy: -(9 + Math.random() * 11),
+      w: 6 + Math.random() * 6,
+      h: 9 + Math.random() * 8,
+      r: Math.random() * Math.PI,
+      vr: (Math.random() - 0.5) * 0.35,
+      c: colors[i % colors.length],
+      round: Math.random() < 0.3,
+    });
+  }
+  const start = performance.now();
+  const life = 3200;
+  const tick = (now) => {
+    const t = now - start;
+    ctx.clearRect(0, 0, W, H);
+    ctx.globalAlpha = t > life - 700 ? Math.max(0, (life - t) / 700) : 1;
+    for (const b of bits) {
+      b.vy += 0.38;            // gravity
+      b.vx *= 0.985;           // air
+      b.vy = Math.min(b.vy, 7);
+      b.x += b.vx;
+      b.y += b.vy;
+      b.r += b.vr;
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      ctx.rotate(b.r);
+      ctx.fillStyle = b.c;
+      if (b.round) { ctx.beginPath(); ctx.arc(0, 0, b.w / 2, 0, Math.PI * 2); ctx.fill(); }
+      else ctx.fillRect(-b.w / 2, -b.h / 2, b.w, b.h * Math.abs(Math.cos(b.r * 2)) + 2);
+      ctx.restore();
+    }
+    if (t < life) requestAnimationFrame(tick);
+    else cv.remove();
+  };
+  requestAnimationFrame(tick);
+}
+
+function bindCelebrations() {
+  const host = $('#celebrate');
+  host.addEventListener('click', (ev) => {
+    if (ev.target.closest('.cele-off')) {
+      try { localStorage.setItem(CELE_KEY, 'off'); } catch (_) {}
+      closeCelebration();
+      toast('Celebrations turned off — switch them back on from the Backup page.');
+      return;
+    }
+    if (ev.target.closest('.cele-ok') || ev.target === host) closeCelebration();
+  });
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeCelebration(); });
+  const tog = $('#celeToggle');
+  if (tog) {
+    tog.checked = celebrationsOn();
+    tog.addEventListener('change', () => {
+      try { localStorage.setItem(CELE_KEY, tog.checked ? 'on' : 'off'); } catch (_) {}
+      if (tog.checked) celebrate('done', 'This is what it looks like');
+    });
+  }
+}
+
 // ── quick invoice ──────────────────────────────────────────────────────────
 
 function startQuickInvoice() {
@@ -3737,6 +3901,7 @@ function renderJob() {
   const wasOpen = host.dataset.job === job.id
     ? new Set($$('#jobDetail details[open]').map((d) => d.dataset.step)) : new Set();
   host.dataset.job = job.id;
+  noteJobMilestone(job);
   const st = Jobs.steps(job, state.vendors);
   const isDone = (k) => st.list.find((x) => x.key === k).done;
   const cur = st.current;
@@ -4734,6 +4899,7 @@ async function boot() {
   bindLayout();
   bindResizers();
   bindTabs();
+  bindCelebrations();
   bindPageTabs();
   $('#btnWaWeb').addEventListener('click', openWhatsAppWeb);
   bindWhatsAppSend();
@@ -4788,6 +4954,7 @@ async function boot() {
     state.ctx = newDraftCtx('estimate');
   }
   wtLoad();
+  noteMilestones(state.saved);
 
   renderInventory();
   renderCustomers();
