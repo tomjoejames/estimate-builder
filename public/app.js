@@ -2624,7 +2624,11 @@ function renderPayments() {
     '<div><span>Billed</span><b>' + Calc.inr(tot.grand) + '</b></div>' +
     '<div><span>Received</span><b class="ok">' + Calc.inr(tot.paid) + '</b></div>' +
     '<div><span>Outstanding</span><b class="' + (tot.balance > 0 ? 'due' : 'ok') + '">' +
-      Calc.inr(tot.balance) + '</b></div>';
+      Calc.inr(tot.balance) + '</b></div>' +
+    (tot.grand > 0 ? '<div class="pay-split">' + segBar([
+      { label: 'Received', value: Math.max(0, tot.paid), color: VIZ.paid },
+      { label: 'Still to collect', value: Math.max(0, tot.balance), color: VIZ.due },
+    ], { tall: true, fmt: shortInr }) + '</div>' : '');
 
   const list = all.filter((s) => (
     state.payFilter === 'due' ? s.balance > 0
@@ -2667,6 +2671,8 @@ function renderPayments() {
           ' title="' + (s.balance > 0 ? 'Scan-to-pay QR for the outstanding balance' : 'Nothing outstanding') + '">Request</button>' +
         '<button type="button" class="btn btn-sm wa"' + (Calc.waValid(s.phone) ? '' : ' disabled') + '>WhatsApp</button>' +
       '</div>' +
+      '<div class="pay-meter">' + meter(s.paid, s.grand, { thin: true, label: 'Received' }) +
+        '<small>' + Math.round(s.grand > 0 ? Math.min(100, (s.paid / s.grand) * 100) : 0) + '% received</small></div>' +
       '<div class="pay-body" hidden>' +
         '<div class="pay-rows">' + rows + '</div>' +
         '<div class="pay-add">' +
@@ -2858,8 +2864,11 @@ function renderSaved() {
   const host = $('#jobsList');
   if (!host) return;
   const q = state.jobSearch.trim().toLowerCase();
-  const list = state.saved.filter((s) => !q ||
-    [s.client, s.eventName, s.refNo, s.eventDate].some((x) => String(x || '').toLowerCase().includes(q)));
+  const only = state.jobFilter && KPI_FILTERS[state.jobFilter];
+  const list = state.saved.filter((s) => (!q ||
+    [s.client, s.eventName, s.refNo, s.eventDate].some((x) => String(x || '').toLowerCase().includes(q))) &&
+    (!only || only(s)));
+  renderKpis();
   host.innerHTML = Jobs.COLUMNS.map((col) => {
     const cards = list.filter((s) => (s.column || 'estimate') === col.key);
     return '<div class="board-col col-' + col.key + '" data-col="' + col.key + '">' +
@@ -2873,13 +2882,14 @@ function renderSaved() {
           '" draggable="true" data-col="' + esc(s.column || 'estimate') +
           '" data-id="' + esc(s.id) + '" title="Drag to another column to move it">' +
           '<span class="chip chip-' + sig.level + '"><i class="dot ' + sig.level + '"></i>' + esc(sig.text) + '</span>' +
-          '<span class="job-card-top"><b>' + esc(s.client || 'Untitled') + '</b></span>' +
+          '<span class="job-card-top"><b>' + esc(s.client || 'Untitled') + '</b>' + stepDots(s) + '</span>' +
           '<small>' + esc([s.eventName, when].filter(Boolean).join(' · ')) + '</small>' +
           '<span class="job-amt">₹ ' + Calc.inr(s.grand) + '</span>' +
+          cardMoney(s) +
           '<button type="button" class="btn ' + (s.stage === 'done' ? '' : 'btn-primary ') + 'job-go" data-act="' + n.act + '"' +
             (n.step ? ' data-step="' + n.step + '"' : '') + '>' + esc(n.label) + '</button>' +
           '</div>';
-      }).join('') : '<p class="board-empty">' + (q ? 'No match' : 'None') + '</p>') +
+      }).join('') : '<p class="board-empty">' + (q || only ? 'No match' : 'None') + '</p>') +
       '</div>';
   }).join('');
   if (!state.saved.length) {
@@ -3478,6 +3488,178 @@ function bindPageTabs() {
   });
 }
 
+// ── pictures of the numbers ────────────────────────────────────────────────
+//
+// Small, plain visuals so a glance answers the usual questions: what needs
+// doing, how much is paid, what's booked. Every bar has its figures written
+// beside it — colour is never the only way to read it.
+
+const VIZ = {
+  paid: '#2e9a5a', due: '#c77d00', cost: '#8592a0',
+  toBook: '#c77d00', booked: '#3b6fd0', delivered: '#2e9a5a', cancelled: '#b8c1cb',
+};
+
+/** "₹ 1.2L" — short Indian money for tiles and labels. */
+function shortInr(n) {
+  const v = Math.round(Number(n) || 0);
+  const a = Math.abs(v);
+  if (a >= 1e7) return '₹ ' + (v / 1e7).toFixed(a >= 1e8 ? 0 : 1).replace(/\.0$/, '') + ' Cr';
+  if (a >= 1e5) return '₹ ' + (v / 1e5).toFixed(a >= 1e6 ? 0 : 1).replace(/\.0$/, '') + ' L';
+  return '₹ ' + Calc.inr(v).replace(/\.00$/, '');
+}
+
+/** A meter: how much of a whole is done. */
+function meter(part, whole, opts) {
+  const o = opts || {};
+  const pct = whole > 0 ? Math.max(0, Math.min(100, (part / whole) * 100)) : 0;
+  const full = whole > 0 && part >= whole - 0.005;
+  return '<div class="meter' + (full ? ' is-full' : '') + (o.thin ? ' thin' : '') + '" role="img" aria-label="' +
+    esc((o.label || 'Done') + ': ' + Calc.inr(part) + ' of ' + Calc.inr(whole) + ' (' + Math.round(pct) + '%)') + '">' +
+    '<i style="width:' + pct.toFixed(1) + '%"></i></div>';
+}
+
+/** One whole split into parts: [{ label, value, color }] — blocks, with a legend of names and figures. */
+function segBar(parts, opts) {
+  const o = opts || {};
+  const total = parts.reduce((s, p) => s + Math.max(0, p.value), 0);
+  if (!(total > 0)) return '';
+  const shown = parts.filter((p) => p.value > 0);
+  return '<div class="seg' + (o.tall ? ' tall' : '') + '" role="img" aria-label="' +
+      esc(shown.map((p) => p.label + ' ' + (o.fmt ? o.fmt(p.value) : p.value)).join(', ')) + '">' +
+      shown.map((p) => {
+        const pct = (p.value / total) * 100;
+        return '<i style="flex:' + p.value + ';background:' + p.color + '" title="' +
+          esc(p.label + ': ' + (o.fmt ? o.fmt(p.value) : p.value) + ' (' + Math.round(pct) + '%)') + '">' +
+          (o.tall && pct >= 14 ? '<em>' + Math.round(pct) + '%</em>' : '') + '</i>';
+      }).join('') + '</div>' +
+    (o.legend === false ? '' : '<ul class="seg-legend">' + parts.map((p) =>
+      '<li class="' + (p.value > 0 ? '' : 'is-zero') + '"><span class="sw" style="background:' + p.color + '"></span>' +
+      esc(p.label) + ' <b>' + (o.fmt ? o.fmt(p.value) : p.value) + '</b></li>').join('') + '</ul>');
+}
+
+// ── the Jobs overview: five tiles that also filter the board ──────────────
+
+const KPI_FILTERS = {
+  attention: (s) => Jobs.signal(s, todayIso()).level === 'red',
+  week: (s) => {
+    const d = s.schedule && s.schedule.date;
+    if (!d) return false;
+    const n = Jobs.daysBetween(todayIso(), d);
+    return n >= 0 && n <= 7;
+  },
+  waiting: (s) => s.column === 'quotation',
+  collect: (s) => s.confirmed && s.balance > 0,
+  vendors: (s) => s.vendorDue > 0,
+};
+
+function renderKpis() {
+  const host = $('#jobKpis');
+  if (!host) return;
+  const all = state.saved;
+  if (!all.length) { host.innerHTML = ''; return; }
+  const of = (k) => all.filter(KPI_FILTERS[k]);
+  const sum = (list, f) => list.reduce((a, s) => a + (Number(s[f]) || 0), 0);
+  const att = of('attention');
+  const week = of('week');
+  const wait = of('waiting');
+  const coll = of('collect');
+  const ven = of('vendors');
+  const tile = (key, tone, icon, value, label, hint) =>
+    '<button type="button" class="kpi kpi-' + tone + (state.jobFilter === key ? ' is-on' : '') + '" data-kpi="' + key + '"' +
+      ' aria-pressed="' + (state.jobFilter === key) + '" title="Show only these jobs">' +
+      '<span class="kpi-ico" aria-hidden="true">' + icon + '</span>' +
+      '<span class="kpi-val">' + value + '</span><span class="kpi-lbl">' + label + '</span>' +
+      '<span class="kpi-hint">' + hint + '</span></button>';
+  const jobs = (n) => n + ' job' + (n === 1 ? '' : 's');
+  host.innerHTML =
+    tile('attention', att.length ? 'red' : 'calm', '!', att.length, 'Need attention', att.length ? 'Look at these first' : 'Nothing urgent') +
+    tile('week', 'blue', '◷', week.length, 'Events this week', 'Next 7 days') +
+    tile('waiting', 'amber', '…', wait.length, 'Waiting for yes', 'Quotations sent') +
+    tile('collect', coll.length ? 'amber' : 'calm', '₹', shortInr(sum(coll, 'balance')), 'To collect', jobs(coll.length)) +
+    tile('vendors', ven.length ? 'slate' : 'calm', '↗', shortInr(sum(ven, 'vendorDue')), 'To pay vendors', jobs(ven.length)) +
+    (state.jobFilter ? '<button type="button" class="kpi-clear" data-kpi="">✕ Show all jobs</button>' : '');
+}
+
+/** The six steps of a job, as dots: done, now, still to come. */
+function stepDots(s) {
+  const labels = Jobs.STEPS.map((x) => x.label);
+  const done = s.steps || [];
+  const nowAt = done.indexOf(false);
+  return '<span class="dots" title="' + esc(labels.map((l, i) => (done[i] ? '✓ ' : (i === nowAt ? '→ ' : '· ')) + l).join('\n')) + '">' +
+    labels.map((l, i) => '<i class="' + (done[i] ? 'd' : i === nowAt ? 'n' : '') + '"></i>').join('') + '</span>';
+}
+
+/** On a job card: how much of the bill is paid. */
+function cardMoney(s) {
+  if (!s.confirmed || !(s.grand > 0)) return '';
+  return '<div class="card-pay">' + meter(s.paid, s.grand, { thin: true, label: 'Received' }) +
+    '<small>' + (s.balance <= 0 ? '<b class="ok">Paid in full</b>'
+      : shortInr(s.paid) + ' of ' + shortInr(s.grand) + ' received') + '</small></div>';
+}
+
+// ── one job, at a glance ───────────────────────────────────────────────────
+
+function jobGlance(job, pay, ledger, m) {
+  if (!Jobs.isConfirmed(job)) return '';
+  const owed = ledger.reduce((a, l) => a + l.owed, 0);
+  const vpaid = ledger.reduce((a, l) => a + Math.min(l.paid, l.owed), 0);
+  const chk = job.checklist || [];
+  const count = (f) => chk.filter(f).length;
+  const toBook = count((r) => r.status === 'Pending');
+  const booked = count((r) => r.status === 'Booked' || r.status === 'Confirmed');
+  const delivered = count((r) => r.status === 'Delivered');
+  const cancelled = count((r) => r.status === 'Cancelled');
+  const box = (title, body, go) => '<div class="glance-box" data-goto="' + go + '"><h5>' + title + '</h5>' + body + '</div>';
+  let html = '<div class="glance">';
+  html += box('Customer payment',
+    '<div class="glance-fig"><b>' + shortInr(pay.paid) + '</b> of ' + shortInr(pay.grand) + '</div>' +
+    meter(pay.paid, pay.grand, { label: 'Received from the customer' }) +
+    '<p>' + (pay.balance > 0 ? '<span class="due">' + shortInr(pay.balance) + ' still to come</span>' : '<span class="ok">✓ Paid in full</span>') + '</p>',
+    'received');
+  html += box('Vendors',
+    owed > 0
+      ? '<div class="glance-fig"><b>' + shortInr(vpaid) + '</b> of ' + shortInr(owed) + ' paid</div>' +
+        meter(vpaid, owed, { label: 'Paid to vendors' }) +
+        '<p>' + (owed - vpaid > 0 ? '<span class="due">' + shortInr(owed - vpaid) + ' to pay</span>' : '<span class="ok">✓ All settled</span>') + '</p>'
+      : '<p class="glance-empty">No vendor costs entered yet</p>',
+    'vendors');
+  html += box('Bookings',
+    chk.length
+      ? segBar([
+        { label: 'To book', value: toBook, color: VIZ.toBook },
+        { label: 'Booked', value: booked, color: VIZ.booked },
+        { label: 'Delivered', value: delivered, color: VIZ.delivered },
+        { label: 'Cancelled', value: cancelled, color: VIZ.cancelled },
+      ])
+      : '<p class="glance-empty">Booking list not made yet</p>',
+    'confirmed');
+  if (m.sell > 0 && m.cost > 0) {
+    html += box('What we keep',
+      '<div class="glance-fig"><b class="' + (m.margin < 0 ? 'due' : 'ok') + '">' + shortInr(m.margin) + '</b> margin</div>' +
+      (m.margin >= 0
+        ? segBar([
+          { label: 'Vendors', value: m.cost, color: VIZ.cost },
+          { label: 'Ours', value: m.margin, color: VIZ.paid },
+        ], { fmt: shortInr })
+        : '<p class="due">Vendors cost more than we charge</p>'),
+      'confirmed');
+  }
+  return html + '</div>';
+}
+
+/** Above the booking list: how far along the bookings are. */
+function bookingBar(job) {
+  const chk = job.checklist || [];
+  if (!chk.length) return '';
+  const count = (f) => chk.filter(f).length;
+  return '<div class="booking-bar">' + segBar([
+    { label: 'To book', value: count((r) => r.status === 'Pending'), color: VIZ.toBook },
+    { label: 'Booked', value: count((r) => r.status === 'Booked' || r.status === 'Confirmed'), color: VIZ.booked },
+    { label: 'Delivered', value: count((r) => r.status === 'Delivered'), color: VIZ.delivered },
+    { label: 'Cancelled', value: count((r) => r.status === 'Cancelled'), color: VIZ.cancelled },
+  ]) + '</div>';
+}
+
 // ── quick invoice ──────────────────────────────────────────────────────────
 
 function startQuickInvoice() {
@@ -3576,6 +3758,7 @@ function renderJob() {
     '<li class="' + (s.done ? 'done' : '') + (s.key === cur ? ' now' : '') + '" data-goto="' + s.key + '">' +
     '<span>' + (s.done ? '✓' : i + 1) + '</span>' + esc(s.label) + '</li>').join('') + '</ol>';
   html += nextBanner(job, st);
+  html += jobGlance(job, pay, ledger, m);
 
   // 1. Estimate
   html += stepSection('estimate', 1, 'Estimate', true, false,
@@ -3626,7 +3809,7 @@ function renderJob() {
         '<div class="step-actions"><button type="button" class="btn btn-primary" data-act="make-checklist">Make the booking list</button></div>';
     } else {
       const statusOpts = (v) => Jobs.CHECK_STATUS.map((x) => '<option' + (x === v ? ' selected' : '') + '>' + x + '</option>').join('');
-      conf += bulkBar() + '<div class="chk-table"><div class="chk-head"><span><label class="tick-all">' +
+      conf += bookingBar(job) + bulkBar() + '<div class="chk-table"><div class="chk-head"><span><label class="tick-all">' +
         '<input type="checkbox" class="bulk-all" title="Tick every line"> Item</label></span><span>Qty</span><span>We charge</span>' +
         '<span>Vendor</span><span>Vendor cost</span><span>Status</span><span>Note</span></div>' +
         job.checklist.map((r, i) => '<div class="chk-row status-' + esc(String(r.status).toLowerCase()) + '" data-i="' + i + '">' +
@@ -3957,6 +4140,13 @@ function bindJobs() {
     } catch (err) { go.disabled = false; toast(err.message, true); }
   });
   $('#jobSearch').addEventListener('input', (ev) => { state.jobSearch = ev.target.value; renderSaved(); });
+  $('#jobKpis').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-kpi]');
+    if (!b) return;
+    const k = b.dataset.kpi;
+    state.jobFilter = !k || state.jobFilter === k ? '' : k;
+    renderSaved();
+  });
 
   // Drag a card to another column to move the job forwards or back.
   const board = $('#jobsList');

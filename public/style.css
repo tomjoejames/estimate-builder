@@ -1915,3 +1915,124 @@ body[data-view="editor"] .btn-waweb { padding-left: 10px; padding-right: 10px; }
 .chk-cancelled-n { color: #a12a2a; font-weight: 600; }
 .bulk-cancel { color: #a12a2a; border-color: #e7b3b3; }
 .bulk-cancel:hover { background: #fdecec; }
+
+/* ═══ pictures of the numbers ═════════════════════════════════════════ */
+
+/* meter: one ratio — fill on a lighter track of the same hue */
+.meter { height: 10px; border-radius: 5px; background: #fbe9cc; overflow: hidden; }
+.meter i { display: block; height: 100%; border-radius: 5px; background: #c77d00; min-width: 0; }
+.meter.is-full { background: #d6efdf; }
+.meter.is-full i { background: #2e9a5a; }
+.meter.thin { height: 6px; border-radius: 3px; }
+.meter.thin i { border-radius: 3px; }
+
+/* segmented bar: one whole split into parts, 2px gaps between blocks */
+.seg { display: flex; gap: 2px; height: 10px; }
+.seg i { display: block; min-width: 4px; border-radius: 5px; position: relative; }
+.seg.tall { height: 28px; }
+.seg.tall i { border-radius: 4px; }
+.seg.tall em { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); font-style: normal;
+  font-size: 12.5px; font-weight: 700; color: #fff; }
+.seg-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; margin: 7px 0 0; padding: 0; font-size: 13px; color: #4a5562; }
+.seg-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.seg-legend li b { color: var(--ink); }
+.seg-legend li.is-zero { opacity: 0.55; }
+.seg-legend .sw { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+
+/* ── Jobs: the overview tiles ── */
+.kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 10px; margin: 0 0 16px; }
+.kpis:empty { display: none; }
+.kpi {
+  display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto auto; column-gap: 10px; align-items: center;
+  text-align: left; font: inherit; color: var(--ink); cursor: pointer;
+  background: #fff; border: 1.5px solid var(--line); border-radius: 12px; padding: 11px 13px;
+  box-shadow: 0 1px 2px rgba(20, 30, 40, 0.05);
+}
+.kpi:hover { border-color: var(--accent); }
+.kpi.is-on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.kpi-ico {
+  grid-row: 1 / span 3; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 18px; font-weight: 800; background: #eef1f5; color: #4a5562;
+}
+.kpi-val { font-size: 22px; font-weight: 700; line-height: 1.1; letter-spacing: -0.01em; }
+.kpi-lbl { font-size: 13.5px; font-weight: 600; color: #3b4652; }
+.kpi-hint { font-size: 12px; color: var(--muted); }
+.kpi-red .kpi-ico { background: #fde4e4; color: #b42318; }
+.kpi-red .kpi-val { color: #b42318; }
+.kpi-amber .kpi-ico { background: #fff1d6; color: #9a5c00; }
+.kpi-blue .kpi-ico { background: #e3ebfb; color: #2c56b0; }
+.kpi-slate .kpi-ico { background: #e9edf1; color: #4a5562; }
+.kpi-calm .kpi-ico { background: #e6f6ec; color: #1f7a45; }
+.kpi-clear {
+  align-self: center; justify-self: start; border: 0; background: none; font: inherit; font-size: 14px; font-weight: 600;
+  color: var(--accent); cursor: pointer; text-decoration: underline;
+}
+@media (min-width: 1100px) {
+  body.two-col #jobsBoard .kpis { grid-template-columns: 1fr 1fr; gap: 8px; }
+  body.two-col #jobsBoard .kpi { padding: 9px 10px; }
+  body.two-col #jobsBoard .kpi-ico { width: 32px; height: 32px; font-size: 15px; }
+  body.two-col #jobsBoard .kpi-val { font-size: 19px; }
+}
+@media (max-width: 700px) {
+  .kpis { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .kpi { padding: 9px 10px; }
+  .kpi-ico { width: 30px; height: 30px; font-size: 15px; }
+  .kpi-val { font-size: 18px; }
+}
+
+/* ── job cards: progress dots and payment ── */
+.job-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.dots { display: inline-flex; gap: 3px; margin-top: 5px; flex: none; }
+.dots i { width: 7px; height: 7px; border-radius: 50%; background: #d3dae2; }
+.dots i.d { background: #2e9a5a; }
+.dots i.n { background: #c77d00; box-shadow: 0 0 0 2px #fbe9cc; }
+.card-pay { margin-top: 6px; }
+.card-pay small { display: block; margin-top: 3px; font-size: 12px; }
+.card-pay .ok { color: #1f7a45; }
+
+/* ── one job: the stepper as a track ── */
+.stepper { gap: 0; flex-wrap: nowrap; overflow-x: auto; margin: 16px 0 10px; padding-bottom: 2px; }
+.stepper li {
+  flex: 1 1 0; min-width: 92px; flex-direction: column; gap: 6px; padding: 0 4px; border-radius: 0;
+  background: none !important; text-align: center; font-size: 13px; line-height: 1.25; position: relative;
+}
+.stepper li::before {
+  content: ''; position: absolute; top: 15px; left: -50%; right: 50%; height: 3px; background: #d3dae2; z-index: 0;
+}
+.stepper li:first-child::before { display: none; }
+.stepper li.done::before, .stepper li.now::before { background: #2e9a5a; }
+.stepper li span { width: 32px; height: 32px; font-size: 14px; position: relative; z-index: 1; border-width: 2px; }
+.stepper li.now span { box-shadow: 0 0 0 5px #fbe9cc; }
+.stepper li.now { color: #7a4d00; }
+
+/* ── one job: at a glance ── */
+.glance { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin: 14px 0 16px; }
+.glance-box {
+  border: 1px solid var(--line); border-radius: 10px; padding: 11px 13px 12px; background: #fff; cursor: pointer;
+}
+.glance-box:hover { border-color: var(--accent); }
+.glance-box h5 { margin: 0 0 6px; font-size: 11.5px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.glance-fig { font-size: 14px; color: #4a5562; margin-bottom: 7px; }
+.glance-fig b { font-size: 19px; color: var(--ink); margin-right: 2px; }
+.glance-fig b.ok { color: #1f7a45; }
+.glance-fig b.due { color: #b42318; }
+.glance-box p { margin: 7px 0 0; font-size: 13px; }
+.glance-box .due { color: #9a5c00; font-weight: 600; }
+.glance-box .ok { color: #1f7a45; font-weight: 600; }
+.glance-empty { color: var(--muted); }
+.booking-bar { margin: 4px 0 10px; max-width: 520px; }
+
+/* ── payments ── */
+.pay-split { flex-basis: 100%; margin-top: 4px; }
+.pay-meter { display: flex; align-items: center; gap: 10px; padding: 0 2px 8px; }
+.pay-meter .meter { flex: 1; max-width: 360px; }
+.pay-meter small { font-size: 12px; color: var(--muted); white-space: nowrap; }
+
+.glance { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+
+/* The split bar sits inside the summary box: undo that box's column styling. */
+.pay-summary .pay-split { display: block; }
+.pay-summary .seg { display: flex; flex-direction: row; gap: 2px; }
+.pay-summary .seg-legend span.sw { font-size: 0; }
+.pay-summary .seg-legend li { text-transform: none; letter-spacing: 0; font-size: 13px; color: #4a5562; }
+.pay-summary .seg-legend b { font-size: 13.5px; }
