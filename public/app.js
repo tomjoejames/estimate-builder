@@ -2956,6 +2956,8 @@ function lockedNote(text) {
 function bulkBar() {
   return '<div class="bulk-bar" hidden><b class="bulk-n"></b><span>Give them all one vendor:</span>' +
     vendorPicker('bulk-vendor', '') +
+    '<button type="button" class="btn btn-sm bulk-cancel" title="Mark the ticked lines as cancelled">Cancel ticked</button>' +
+    '<button type="button" class="btn btn-sm bulk-restore" title="Put cancelled lines back to Pending">Restore</button>' +
     '<button type="button" class="linkish bulk-clear">Untick all</button></div>';
 }
 
@@ -3005,6 +3007,22 @@ function bindBulk() {
     }
   });
   document.addEventListener('click', (ev) => {
+    const st = ev.target.closest('.bulk-cancel, .bulk-restore');
+    if (st) {
+      const cancel = st.classList.contains('bulk-cancel');
+      const rows = Array.from(scopeOf(st).querySelectorAll('.bulk-tick:checked'))
+        .map((x) => x.closest('.chk-row')).filter(Boolean);
+      let n = 0;
+      rows.forEach((row) => {
+        const sel = row.querySelector('.c-status');
+        const to = cancel ? 'Cancelled' : (sel.value === 'Cancelled' ? 'Pending' : sel.value);
+        if (sel.value !== to) { sel.value = to; n++; }
+      });
+      // One change event saves the whole list (and redraws it).
+      if (n) rows[0].querySelector('.c-status').dispatchEvent(new Event('change', { bubbles: true }));
+      toast(n ? n + ' line' + (n > 1 ? 's' : '') + (cancel ? ' cancelled' : ' restored') : 'Nothing to change');
+      return;
+    }
     const c = ev.target.closest('.bulk-clear');
     if (!c) return;
     const scope = scopeOf(c);
@@ -3625,7 +3643,11 @@ function renderJob() {
           '</div>').join('') + '</div>' +
         '<div class="chk-foot"><span>We charge <b>' + Calc.inr(m.sell) + '</b></span>' +
         '<span>Vendors cost <b>' + Calc.inr(m.cost) + '</b></span>' +
-        '<span>Margin <b class="' + (m.margin < 0 ? 'neg' : 'pos') + '">' + Calc.inr(m.margin) + '</b></span></div>' +
+        '<span>Margin <b class="' + (m.margin < 0 ? 'neg' : 'pos') + '">' + Calc.inr(m.margin) + '</b></span>' +
+        (function () {
+          const nc = job.checklist.filter(Jobs.isCancelled).length;
+          return nc ? '<span class="chk-cancelled-n">' + nc + ' cancelled — not counted</span>' : '';
+        })() + '</div>' +
         '<div class="step-actions"><span class="step-note inline">Changes save by themselves.</span>' +
         '<button type="button" class="btn" data-act="make-checklist">Refresh from quotation</button>' +
         '<button type="button" class="btn" data-act="print-checklist">Print</button></div>';
@@ -3905,7 +3927,8 @@ function printChecklist(job) {
     '<h1>Checklist — ' + esc(job.eventName || '') + '</h1><p>' +
     esc([job.customerName, sc.date ? fmtDate(sc.date) : job.eventDate, sc.venue, job.refNo].filter(Boolean).join(' · ')) +
     '</p><table><tr><th></th><th>Item</th><th>Qty</th><th>Vendor</th><th>Status</th><th>Note</th></tr>' +
-    (job.checklist || []).map((r) => '<tr><td class="c"><span class="box"></span></td><td>' +
+    (job.checklist || []).map((r) => '<tr' + (Jobs.isCancelled(r) ? ' style="text-decoration:line-through;color:#888"' : '') +
+      '><td class="c"><span class="box"></span></td><td>' +
       esc(r.desc).replace(/\n/g, '<br>') + '</td><td>' + esc(r.unit || '') + '</td><td>' + esc(ledgerVendor(r.vendorId)) +
       '</td><td>' + esc(r.status) + '</td><td>' + esc(r.note || '') + '</td></tr>').join('') + '</table>');
   w.document.close();

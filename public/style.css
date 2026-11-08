@@ -1904,3 +1904,14 @@ body[data-view="editor"] .btn-waweb { padding-left: 10px; padding-right: 10px; }
 @media screen { .page.is-off { display: none; } }
 
 .doc-context[hidden] { display: none; }
+
+/* ── booking list: cancelled lines ───────────────────────────────────── */
+.chk-row.status-cancelled { background: #f6f6f6; }
+.chk-row.status-cancelled .chk-desc,
+.chk-row.status-cancelled .num { text-decoration: line-through; color: #8a95a2; }
+.chk-row.status-cancelled .vpick-btn, .chk-row.status-cancelled .c-cost,
+.chk-row.status-cancelled .c-note { opacity: 0.55; }
+.chk-row.status-cancelled .c-status { background: #fdecec; border-color: #e7b3b3; color: #a12a2a; font-weight: 600; }
+.chk-cancelled-n { color: #a12a2a; font-weight: 600; }
+.bulk-cancel { color: #a12a2a; border-color: #e7b3b3; }
+.bulk-cancel:hover { background: #fdecec; }
