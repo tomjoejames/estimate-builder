@@ -1671,3 +1671,11 @@ details.job-step { padding: 10px 18px; background: #fbfcfd; }
 .fit-note { color: #c9e7d4; font-size: 12px; }
 .fit-note.warn { color: #ffd7a1; }
 @media (max-width: 700px) { .page-tools { gap: 8px; } .preview-bar { flex-wrap: wrap; gap: 6px; } }
+
+/* Terms and signature: one block when they share a page — no line between. */
+.doc-table tr.row-notes:has(+ tr.row-sign) td { border-bottom: 0; }
+.doc-table tr.row-notes + tr.row-sign td { border-top: 0; }
+.doc-table tr.row-notes td { background: var(--tbl-cell); }
+
+/* Event details: white, black, bold. */
+.doc-table tr.doc-row-headline td { background: #fff; color: #000; font-weight: 700; }
