@@ -862,6 +862,49 @@ function autofillFromInventory(item, input) {
   syncRowAmount(row, item);
 }
 
+// ── deleting a whole page ──────────────────────────────────────────────────
+//
+// Each page of a multi-page document has a "Delete page" button. It removes
+// everything on that page: its lines, and the event-details line, terms or
+// signature and seal if they're there. The totals belong to the whole
+// document, so they stay (and move up). Undo brings it all back.
+
+function deletePage(n) {
+  const what = (state.pageContents || [])[n];
+  if (!what) return;
+  const e = state.estimate;
+  const items = what.filter((m) => m.kind === 'item').map((m) => m.index);
+  const has = (k) => what.some((m) => m.kind === k);
+  const lose = [];
+  if (items.length) {
+    const first = String((e.items[items[0]] || {}).desc || '').split('\n')[0].trim();
+    lose.push(items.length + ' line' + (items.length > 1 ? 's' : '') + (first ? ' (from “' + first.slice(0, 40) + '”)' : ''));
+  }
+  if (has('headline')) lose.push('the event-details line');
+  if (has('notes')) lose.push('the terms / notes');
+  if (has('signature')) lose.push('the signature and seal');
+  if (!lose.length) {
+    toast('Only the totals are on this page, and they belong to the whole document.', true);
+    return;
+  }
+  if (!confirm('Delete page ' + (n + 1) + '?\n\nThis removes ' + lose.join(', ') +
+    '.' + (has('totals') ? ' The totals stay.' : '') + '\n\nYou can bring it back with Undo.')) return;
+
+  const gone = new Set(items);
+  e.items = e.items.filter((_, i) => !gone.has(i));
+  if (has('headline')) { e.headline = ''; delete e.headlineRuns; delete e.headlineStyle; $('#f-headline').innerHTML = ''; }
+  if (has('notes')) { e.notes = ''; delete e.notesRuns; $('#f-notes').innerHTML = ''; }
+  if (has('signature')) {
+    e.signature = '';
+    e.showSeal = false;
+    $('#f-signature').value = '';
+    $('#f-showSeal').checked = false;
+  }
+  renderItems();
+  refresh();
+  toast('Page ' + (n + 1) + ' deleted — Undo brings it back');
+}
+
 // ── editing history: undo / redo ───────────────────────────────────────────
 //
 // After each change (a burst of typing counts as one), the whole document is
@@ -1068,6 +1111,7 @@ const BODY_HEIGHT_PX = 246.2 * (96 / 25.4);
 function renderPreview() {
   const r = paginate(state.estimate);
   state.breaks = r.breaks;
+  state.pageContents = r.contents;
   $('#page').innerHTML = r.html;
   const label = $('#pageCount');
   if (label) label.textContent = r.count === 1 ? '· A4, 1 page' : '· A4, ' + r.count + ' pages';
@@ -1164,6 +1208,7 @@ function paginate(e) {
   // --- everything else, one entry per row --------------------------------
   const rows = [];
   const groups = [];   // rows that must stay on one page share a group
+  const meta = [];     // what each row is (see deletePage)
   let serial = 0;
   let rowIdx = 5;
   // The event-details line, centred above the first item (its own unit, as in the .docx).
@@ -1173,9 +1218,10 @@ function paginate(e) {
       style: pt(SZ.item) + styleCss(e.headlineStyle) };
     rows.push(rowOf(L.notes, hb, rowIdx % 2 === 1, 'doc-row-headline'));
     groups.push('headline');
+    meta.push({ kind: 'headline' });
     rowIdx++;
   }
-  for (const item of e.items) {
+  e.items.forEach((item, itemIndex) => {
     const amount = Calc.lineAmount(item);
     const bodies = {};
     const itemSt = pt(SZ.item) + styleCss(item.style);
@@ -1188,8 +1234,9 @@ function paginate(e) {
     bodies[IR.cost] = { html: amount !== 0 ? Calc.inr(amount) : '', cls: 'doc-money', style: itemSt };
     rows.push(rowOf(L.item, bodies, rowIdx % 2 === 1, 'doc-row-item'));
     groups.push(rows.length);
+    meta.push({ kind: 'item', index: itemIndex });
     rowIdx++;
-  }
+  });
 
   const TR = L.totalsRoles;
   const totalRow = (label, value, cls) => {
@@ -1208,7 +1255,7 @@ function paginate(e) {
   }
   if (t.discount > 0) rows.push(totalRow('Less: Discount', Calc.inr(t.discount)));
   rows.push(totalRow(L.grandLabel, Calc.inr(t.grand), 'row-grand'));
-  while (groups.length < rows.length) groups.push('totals');
+  while (groups.length < rows.length) { groups.push('totals'); meta.push({ kind: 'totals' }); }
 
   // Signature: first line, then the seal, then the rest — as in the .docx.
   const sig = String(e.signature || '').split('\n');
@@ -1227,15 +1274,18 @@ function paginate(e) {
     };
     rows.push(rowOf(L.notes, nb, false, 'row-notes'));
     groups.push('notes');
+    meta.push({ kind: 'notes' });
   }
   if (sigHtml) {
     const sb = {};
     sb[L.notesRoles.body] = { style: pt(SZ.notes) + styleCss(e.notesStyle), html: '<div class="sign-block">' + sigHtml + '</div>' };
     rows.push(rowOf(L.notes, sb, false, 'row-notes row-sign'));
     groups.push('signature');
+    meta.push({ kind: 'signature' });
   }
 
   // --- measure, then deal the rows onto pages -----------------------------
+  // (meta[i] says what row i is: a line, the totals, the terms…)
   let measure = document.getElementById('measure');
   if (!measure) {
     measure = document.createElement('div');
@@ -1255,29 +1305,34 @@ function paginate(e) {
       last.html += html;
       last.h += heights[i] || 0;
     } else {
-      units.push({ html, h: heights[i] || 0, group: groups[i] });
+      units.push({ html, h: heights[i] || 0, group: groups[i], meta: meta[i] });
     }
   });
 
   const deal = (room) => {
     const pages = [];
+    const contents = [];
     const breaks = [];
     let current = [];
+    let what = [];
     let used = 0;
     units.forEach((u, i) => {
       // A unit that doesn't fit starts a new page — unless the page is empty, in
       // which case it has to go here regardless (taller than a whole page).
       if (current.length && used + u.h > room) {
         pages.push(current);
+        contents.push(what);
         breaks.push(i);
         current = [];
+        what = [];
         used = 0;
       }
       current.push(u.html);
+      what.push(u.meta);
       used += u.h;
     });
-    if (current.length) pages.push(current);
-    return { pages, breaks };
+    if (current.length) { pages.push(current); contents.push(what); }
+    return { pages, contents, breaks };
   };
 
   let laid = deal(BODY_HEIGHT_PX - headH - 2);
@@ -1290,14 +1345,16 @@ function paginate(e) {
   const pages = laid.pages;
   const of = pages.length;
   const html = pages.map((rowsOnPage, n) =>
-    '<div class="page">' +
+    '<div class="page" data-page="' + n + '">' +
+      (of > 1 ? '<button type="button" class="page-del" data-page="' + n + '" title="Remove everything on this page">' +
+        '🗑 Delete page ' + (n + 1) + '</button>' : '') +
       '<img class="letterhead" src="assets/letterhead.jpg" alt="">' +
       '<div class="sheet-body">' + tableOpen + '<thead>' +
         headFor(of > 1 ? 'Page ' + (n + 1) + ' of ' + of : '') + '</thead><tbody>' +
         rowsOnPage.join('') + '</tbody></table></div>' +
       '<img class="footer-band" src="assets/footer.jpg" alt="">' +
     '</div>').join('');
-  return { html, count: of, breaks: laid.breaks };
+  return { html, count: of, breaks: laid.breaks, contents: laid.contents };
 }
 
 // ── inventory ──────────────────────────────────────────────────────────────
@@ -3630,6 +3687,10 @@ async function boot() {
   bindWhatsAppSend();
   bindHistory();
   bindActions();
+  $('#page').addEventListener('click', (ev) => {
+    const b = ev.target.closest('.page-del');
+    if (b) deletePage(Number(b.dataset.page));
+  });
   $$('.m-switch button').forEach((b) => b.addEventListener('click', () => {
     document.body.dataset.pane = b.dataset.pane;
     $$('.m-switch button').forEach((x) => x.classList.toggle('is-on', x === b));
