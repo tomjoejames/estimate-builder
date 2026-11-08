@@ -1389,8 +1389,7 @@ function layoutPages(e, o) {
     rows.push(totalRow('Professional Charges @ ' + t.percent + '%', Calc.inr(t.professional)));
   }
   if (t.discount > 0) {
-    rows.push(totalRow(L.grandLabel, Calc.inr(t.gross)));
-    rows.push(totalRow('Less: Discount', Calc.inr(t.discount)));
+    rows.push(totalRow(L.grandLabel, Calc.inr(t.gross), 'row-grand row-payable'));
     rows.push(totalRow('Total Amount Payable (after discount)', Calc.inr(t.grand), 'row-grand row-payable'));
   } else {
     rows.push(totalRow(L.grandLabel, Calc.inr(t.grand), 'row-grand'));
@@ -2492,9 +2491,8 @@ function whatsappText(est) {
     lines.push('Professional Charges @ ' + t.percent + '%: ₹' + Calc.inr(t.professional));
   }
   if (t.discount > 0) {
-    lines.push('Grand Total: ₹' + Calc.inr(t.gross));
-    lines.push('Less: Discount: ₹' + Calc.inr(t.discount));
-    lines.push('*Total Amount Payable: ₹' + Calc.inr(t.grand) + '*');
+    lines.push('*Grand Total: ₹' + Calc.inr(t.gross) + '*');
+    lines.push('*Total Amount Payable (after discount): ₹' + Calc.inr(t.grand) + '*');
   } else {
     lines.push('*Grand Total: ₹' + Calc.inr(t.grand) + '*');
   }
