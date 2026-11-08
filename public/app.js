@@ -1147,6 +1147,7 @@ const BODY_HEIGHT_PX = 246.2 * (96 / 25.4);
 function renderPreview() {
   const r = paginate(state.estimate);
   state.breaks = r.breaks;
+  state.fills = r.fills;
   state.pageContents = r.contents;
   $('#page').innerHTML = r.html;
   const label = $('#pageCount');
@@ -1237,6 +1238,13 @@ function paginate(e) {
   headBodies[IR.desc] = { html: esc(L.columns.desc), cls: 'c b red', style: headSt };
   if (IR.unit != null) headBodies[IR.unit] = { html: esc(L.columns.unit), cls: 'c b red', style: headSt };
   headBodies[IR.cost] = { html: esc(L.columns.cost), cls: 'c b red', style: headSt };
+  // The event-details line: centred, above the column headings, on every page.
+  if (String(e.headline || '').trim()) {
+    const hb = {};
+    hb[L.notesRoles.body] = { html: linesHtml(e.headline, e.headlineRuns).join('<br>'), cls: 'c doc-headline',
+      style: pt(SZ.item) + styleCss(e.headlineStyle) };
+    head += rowOf(L.notes, hb, false, 'doc-row-headline');
+  }
   head += rowOf(L.item, headBodies, true, 'doc-row-head spaced');
   return head;
   };
@@ -1247,16 +1255,6 @@ function paginate(e) {
   const meta = [];     // what each row is (see deletePage)
   let serial = 0;
   let rowIdx = 5;
-  // The event-details line, centred above the first item (its own unit, as in the .docx).
-  if (String(e.headline || '').trim()) {
-    const hb = {};
-    hb[L.notesRoles.body] = { html: linesHtml(e.headline, e.headlineRuns).join('<br>'), cls: 'c doc-headline',
-      style: pt(SZ.item) + styleCss(e.headlineStyle) };
-    rows.push(rowOf(L.notes, hb, rowIdx % 2 === 1, 'doc-row-headline'));
-    groups.push('headline');
-    meta.push({ kind: 'headline' });
-    rowIdx++;
-  }
   e.items.forEach((item, itemIndex) => {
     const amount = Calc.lineAmount(item);
     const bodies = {};
@@ -1354,6 +1352,7 @@ function paginate(e) {
     const pages = [];
     const contents = [];
     const breaks = [];
+    const spare = [];   // per page: room left when the user ended it early (✂), else 0
     let current = [];
     let what = [];
     let used = 0;
@@ -1362,6 +1361,7 @@ function paginate(e) {
       // which case it has to go here regardless (taller than a whole page).
       const chosen = u.meta && u.meta.kind === 'item' && e.items[u.meta.index] && e.items[u.meta.index].pageBreak;
       if (current.length && (used + u.h > room || chosen)) {
+        spare.push(used + u.h > room ? 0 : Math.max(0, room - used));
         pages.push(current);
         contents.push(what);
         breaks.push(i);
@@ -1373,8 +1373,8 @@ function paginate(e) {
       what.push(u.meta);
       used += u.h;
     });
-    if (current.length) { pages.push(current); contents.push(what); }
-    return { pages, contents, breaks };
+    if (current.length) { pages.push(current); contents.push(what); spare.push(0); }
+    return { pages, contents, breaks, spare };
   };
 
   let laid = deal(BODY_HEIGHT_PX - headH - 2);
@@ -1386,6 +1386,15 @@ function paginate(e) {
   }
   const pages = laid.pages;
   const of = pages.length;
+  // A page ended early runs its table to the bottom with a blank block, as the
+  // .docx does (see fillerRow in lib/docx.js).
+  const fills = [];
+  laid.spare.forEach((px, n) => {
+    const h = Math.floor(px - 4);
+    if (n >= of - 1 || h < 14) return;
+    pages[n] = pages[n].concat([rowOf(L.item, {}, false, 'doc-row-filler').replace('<tr ', '<tr style="height:' + h + 'px" ')]);
+    fills.push({ page: n, twips: Math.floor(h * 15 * 0.97) });
+  });
   const html = pages.map((rowsOnPage, n) =>
     '<div class="page" data-page="' + n + '">' +
       (of > 1 ? '<button type="button" class="page-del" data-page="' + n + '" title="Remove everything on this page">' +
@@ -1396,7 +1405,7 @@ function paginate(e) {
         rowsOnPage.join('') + '</tbody></table></div>' +
       '<img class="footer-band" src="assets/footer.jpg" alt="">' +
     '</div>').join('');
-  return { html, count: of, breaks: laid.breaks, contents: laid.contents };
+  return { html, count: of, breaks: laid.breaks, contents: laid.contents, fills };
 }
 
 // ── inventory ──────────────────────────────────────────────────────────────
@@ -3029,11 +3038,11 @@ const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingm
 
 /** The Word file for a document, as { blob, name }. */
 async function docFile(doc) {
-  const breaks = doc === state.estimate ? state.breaks : paginate(doc).breaks;
+  const lay = doc === state.estimate ? { breaks: state.breaks, fills: state.fills } : paginate(doc);
   const res = await fetch('/api/export', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ estimate: doc, breaks }),
+    body: JSON.stringify({ estimate: doc, breaks: lay.breaks, fills: lay.fills }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -3119,11 +3128,11 @@ function saveBlob(blob, name) {
 
 async function downloadDoc(doc) {
   // Break the Word file's pages where the preview breaks them.
-  const breaks = doc === state.estimate ? state.breaks : paginate(doc).breaks;
+  const lay = doc === state.estimate ? { breaks: state.breaks, fills: state.fills } : paginate(doc);
   const res = await fetch('/api/export', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ estimate: doc, breaks }),
+    body: JSON.stringify({ estimate: doc, breaks: lay.breaks, fills: lay.fills }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
