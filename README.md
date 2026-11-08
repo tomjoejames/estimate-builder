@@ -589,3 +589,11 @@ was there before in the database's `backups` collection.
 
 Word files made by the web edition are stored uncompressed (about 1 MB rather
 than 500 KB); Word, Pages and Google Docs open them the same.
+
+## Checking it works
+
+```bash
+npm test
+```
+
+Runs the automated checks in `test/` (money maths, the job workflow, Word files written and read back, every API route, the page wiring and the database rules). Uses Node's built-in test runner — nothing to install. Real estimates in `samples/` are round-tripped when that folder is present.
