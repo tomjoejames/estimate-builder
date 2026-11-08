@@ -707,6 +707,7 @@ function bindFmt() {
 const KIND_LABEL = { estimate: 'estimate', quotation: 'quotation', invoice: 'invoice', extras: 'extras bill', quick: 'quick invoice' };
 
 function renderContext() {
+  wtAdoptDoc();
   const c = state.ctx || { kind: 'estimate' };
   const box = $('#docContext');
   if (!c.jobId && c.kind === 'estimate') { box.hidden = true; return; }
@@ -726,7 +727,12 @@ function saveCtx() {
 
 /** Load a job's document into the editor. */
 async function editDoc(jobId, kind) {
+  // Already open with unsaved changes? Go to that tab rather than reload over it.
+  const open = wt.tabs.find((x) => x.key === docKey({ jobId, kind }));
+  if (open && open.key !== docKey(state.ctx) && wtDirty(open) && open.est) { await wtSwitch(open); return; }
+  if (open && open.key === docKey(state.ctx) && wtDirty(open)) { showView('editor'); return; }
   const job = await api('estimates/' + jobId);
+  if (docKey(state.ctx) !== docKey({ jobId, kind })) wtStash();
   const doc = kind === 'estimate' ? job : job[kind];
   if (!doc) throw new Error('This job has no ' + kind + ' yet.');
   state.estimate = kind === 'estimate' ? job : Object.assign(Jobs.docOf(doc), {});
@@ -1032,7 +1038,7 @@ const hist = { key: null, stack: [], at: -1, timer: 0, restoring: false };
 
 function histKey() {
   const c = state.ctx || {};
-  return 'estimate-builder-history:' + (c.jobId || 'draft') + ':' + (c.kind || 'estimate');
+  return 'estimate-builder-history:' + (c.jobId || c.draftKey || 'draft') + ':' + (c.kind || 'estimate');
 }
 
 function histPersist() {
@@ -1238,6 +1244,7 @@ function renderPreview() {
   $('#page').innerHTML = r.html;
   const label = $('#pageCount');
   if (label) label.textContent = r.count === 1 ? '· A4, 1 page' : '· A4, ' + r.count + ' pages';
+  renderPageTabs(r.count);
   fitPreview();
 }
 
@@ -2899,6 +2906,7 @@ function showBoard() {
   $('#jobDetail').hidden = true;
   $('#jobsBoard').hidden = false;
   renderSaved();
+  wtRender();
 }
 
 async function openJob(id, scrollTo) {
@@ -2908,6 +2916,7 @@ async function openJob(id, scrollTo) {
     $('#jobDetail').hidden = false;
     renderJob();
     renderSaved();   // marks the open job in the list beside it
+    wtAdoptJob(state.job);
     $('#jobDetail').scrollTop = 0;
     const sec = scrollTo && $('#jobDetail [data-step="' + scrollTo + '"]');
     if (sec && sec.tagName === 'DETAILS') sec.open = true;
@@ -3178,13 +3187,287 @@ function openWhatsAppWeb() {
   toast('WhatsApp Web is open on the right — drag the Word file into a chat');
 }
 
+// ── tabs for what's open ───────────────────────────────────────────────────
+//
+// Like browser tabs: every document opened for writing, and every job opened,
+// gets a tab under the top bar. Each document tab keeps its own unsaved work,
+// so flipping between them loses nothing. A dot marks unsaved changes.
+
+const WT_KEY = 'estimate-builder-tabs';
+const WT_MAX = 10;
+const wt = { tabs: [], editorKey: null };
+
+const DOC_KIND = { estimate: 'Estimate', quotation: 'Quotation', invoice: 'Invoice', extras: 'Extras', quick: 'Quick invoice' };
+
+function newDraftCtx(kind) {
+  return { jobId: null, kind: kind || 'estimate', draftKey: 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) };
+}
+
+function isBlankDraft() {
+  const e = state.estimate || {};
+  return !(state.ctx && state.ctx.jobId) && !whoOf(e) && !(e.items || []).some((it) => String(it.desc || '').trim());
+}
+
+function docKey(ctx) {
+  const c = ctx || {};
+  return c.jobId ? 'doc:' + c.jobId + ':' + (c.kind || 'estimate') : 'draft:' + (c.draftKey || 'x');
+}
+
+function whoOf(e) {
+  const s = String((e && (e.customerName || String(e.clientLines || '').split('\n')[0])) || '').split(',')[0].trim();
+  return s.length > 22 ? s.slice(0, 21) + '…' : s;
+}
+
+function wtSave() {
+  const data = { tabs: wt.tabs, editorKey: wt.editorKey };
+  try { localStorage.setItem(WT_KEY, JSON.stringify(data)); return; } catch (_) {}
+  // Storage full: keep the tabs, drop saved copies of documents that are on the server anyway.
+  try {
+    localStorage.setItem(WT_KEY, JSON.stringify({
+      editorKey: wt.editorKey,
+      tabs: wt.tabs.map((t) => (t.ctx && t.ctx.jobId && !wtDirty(t) ? Object.assign({}, t, { est: null }) : t)),
+    }));
+  } catch (_) {}
+}
+
+function wtLoad() {
+  try {
+    const d = JSON.parse(localStorage.getItem(WT_KEY) || 'null');
+    if (d && Array.isArray(d.tabs)) { wt.tabs = d.tabs; wt.editorKey = d.editorKey || null; }
+  } catch (_) {}
+  // Tabs for jobs that have since been deleted go.
+  const ids = new Set(state.saved.map((s) => s.id));
+  wt.tabs = wt.tabs.filter((t) => (t.type === 'job' ? ids.has(t.jobId) : !(t.ctx && t.ctx.jobId) || ids.has(t.ctx.jobId)));
+}
+
+/** The document now in the editor, as text — to tell whether it has changed. */
+function wtCurrent(t) {
+  return t.key === docKey(state.ctx) ? JSON.stringify(state.estimate) : JSON.stringify(t.est);
+}
+
+function wtDirty(t) {
+  return t.type === 'doc' && t.base != null && wtCurrent(t) !== t.base;
+}
+
+/** Put the editor's document away in its tab before something else is loaded. */
+function wtStash() {
+  const t = wt.tabs.find((x) => x.key === docKey(state.ctx));
+  if (t) { t.est = JSON.parse(JSON.stringify(state.estimate)); t.ctx = JSON.parse(JSON.stringify(state.ctx)); }
+  wt.editorKey = null;   // what comes next is a different document, not this one saved
+}
+
+function wtTrim() {
+  while (wt.tabs.length > WT_MAX) {
+    const shown = wtShownKey();
+    const old = wt.tabs.filter((t) => t.key !== shown && t.key !== docKey(state.ctx) && !wtDirty(t))
+      .sort((a, b) => (a.used || 0) - (b.used || 0))[0];
+    if (!old) break;
+    wt.tabs.splice(wt.tabs.indexOf(old), 1);
+  }
+}
+
+/** Called whenever the editor shows a document (renderContext): give it a tab. */
+function wtAdoptDoc() {
+  if (!state.estimate || !state.ctx) return;
+  if (!state.ctx.jobId && !state.ctx.draftKey) { state.ctx.draftKey = newDraftCtx().draftKey; saveCtx(); }
+  const key = docKey(state.ctx);
+  let t = wt.tabs.find((x) => x.key === key);
+  // A draft just saved (or a quick invoice turned into its job): same tab, new name.
+  if (!t && wt.editorKey && wt.editorKey.startsWith('draft:') && state.ctx.jobId) {
+    t = wt.tabs.find((x) => x.key === wt.editorKey);
+    if (t) t.key = key;
+  }
+  if (!t && isBlankDraft() && document.body.dataset.view !== 'editor') { wtRender(); return; }
+  if (!t) {
+    t = { type: 'doc', key, base: JSON.stringify(state.estimate) };
+    wt.tabs.push(t);
+  }
+  t.ctx = JSON.parse(JSON.stringify(state.ctx));
+  t.est = null;   // the editor holds it now
+  t.label = whoOf(state.estimate) || (state.ctx.jobId ? 'Untitled' : 'New');
+  t.sub = DOC_KIND[state.ctx.kind] || 'Document';
+  t.used = Date.now();
+  wt.editorKey = key;
+  wtTrim();
+  wtRender();
+}
+
+function wtMarkSaved() {
+  const t = wt.tabs.find((x) => x.key === docKey(state.ctx));
+  if (t) t.base = JSON.stringify(state.estimate);
+  wtRender();
+}
+
+function wtAdoptJob(job) {
+  const key = 'job:' + job.id;
+  let t = wt.tabs.find((x) => x.key === key);
+  if (!t) { t = { type: 'job', key, jobId: job.id }; wt.tabs.push(t); }
+  t.label = whoOf(job) || 'Untitled';
+  t.sub = 'Job';
+  t.used = Date.now();
+  wtTrim();
+  wtRender();
+}
+
+/** Which tab is on screen right now, if any. */
+function wtShownKey() {
+  const v = document.body.dataset.view;
+  if (v === 'editor') return docKey(state.ctx);
+  if (v === 'jobs' && state.job && !$('#jobDetail').hidden) return 'job:' + state.job.id;
+  return null;
+}
+
+let wtRenderTimer = 0;
+function wtRender() {
+  clearTimeout(wtRenderTimer);
+  wtRenderTimer = setTimeout(wtDraw, 30);
+}
+
+function wtDraw() {
+  const bar = $('#wtabs');
+  if (!bar) return;
+  bar.hidden = !wt.tabs.length;
+  const shown = wtShownKey();
+  bar.innerHTML = '<div class="wtabs-scroll">' + wt.tabs.map((t) =>
+    '<div class="wtab wtab-' + t.type + (t.key === shown ? ' is-on' : '') + '" data-key="' + esc(t.key) + '" role="tab" ' +
+      'aria-selected="' + (t.key === shown) + '" tabindex="0" title="' + esc(t.label + ' · ' + t.sub) + '">' +
+      '<span class="wtab-ico" aria-hidden="true">' + (t.type === 'job' ? '▦' : '✎') + '</span>' +
+      '<span class="wtab-txt"><b>' + esc(t.label) + '</b><small>' + esc(t.sub) + '</small></span>' +
+      (wtDirty(t) ? '<i class="wtab-dirty" title="Not saved yet">●</i>' : '') +
+      '<button type="button" class="wtab-x" title="Close this tab" aria-label="Close">✕</button></div>').join('') +
+    '</div>' + (wt.tabs.length > 1 ? '<button type="button" class="wtab-closeall" title="Close every tab that has nothing unsaved">Close all</button>' : '');
+  const on = bar.querySelector('.wtab.is-on');
+  if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  wtSave();
+}
+
+async function wtSwitch(t) {
+  t.used = Date.now();
+  if (t.type === 'job') {
+    showView('jobs');
+    await openJob(t.jobId);
+    return;
+  }
+  if (t.key !== docKey(state.ctx)) {
+    wtStash();
+    if (t.est) {
+      state.estimate = JSON.parse(JSON.stringify(t.est));
+      state.ctx = JSON.parse(JSON.stringify(t.ctx));
+      saveCtx();
+      fillForm();
+    } else if (t.ctx && t.ctx.jobId) {
+      await editDoc(t.ctx.jobId, t.ctx.kind);
+      return;
+    }
+  }
+  showView('editor');
+}
+
+function wtClose(t) {
+  if (wtDirty(t) && !confirm('“' + t.label + ' · ' + t.sub + '” has changes that are not saved. Close it anyway?')) return;
+  const i = wt.tabs.indexOf(t);
+  const shown = wtShownKey() === t.key;
+  const inEditor = t.key === docKey(state.ctx);
+  wt.tabs.splice(i, 1);
+  if (inEditor) {
+    // The editor moves on to the next document tab, or a fresh estimate.
+    const next = wt.tabs.filter((x) => x.type === 'doc').sort((a, b) => (b.used || 0) - (a.used || 0))[0];
+    wt.editorKey = null;
+    if (next && next.est) {
+      state.estimate = JSON.parse(JSON.stringify(next.est));
+      state.ctx = JSON.parse(JSON.stringify(next.ctx));
+    } else {
+      state.estimate = Object.assign(JSON.parse(JSON.stringify(state.blank)), { items: [blankItem(true)] });
+      state.ctx = newDraftCtx('estimate');
+      if (next && next.ctx && next.ctx.jobId) { saveCtx(); editDoc(next.ctx.jobId, next.ctx.kind).catch(() => {}); return; }
+      // A fresh blank needs no tab until it's used.
+    }
+    saveCtx();
+    fillForm();
+    if (!next && !(state.estimate.items || []).some((it) => it.desc)) {
+      const blank = wt.tabs.find((x) => x.key === docKey(state.ctx));
+      if (blank) wt.tabs.splice(wt.tabs.indexOf(blank), 1);
+      if (shown) showView('jobs');
+    }
+  } else if (shown && t.type === 'job') {
+    showBoard();
+  }
+  wtRender();
+}
+
+function bindTabs() {
+  const bar = $('#wtabs');
+  bar.addEventListener('click', (ev) => {
+    if (ev.target.closest('.wtab-closeall')) {
+      wt.tabs.filter((t) => !wtDirty(t)).forEach((t) => wtClose(t));
+      return;
+    }
+    const el = ev.target.closest('.wtab');
+    if (!el) return;
+    const t = wt.tabs.find((x) => x.key === el.dataset.key);
+    if (!t) return;
+    if (ev.target.closest('.wtab-x')) { wtClose(t); return; }
+    wtSwitch(t).catch((err) => toast(err.message, true));
+  });
+  // Middle-click closes, as in a browser.
+  bar.addEventListener('auxclick', (ev) => {
+    const el = ev.button === 1 && ev.target.closest('.wtab');
+    const t = el && wt.tabs.find((x) => x.key === el.dataset.key);
+    if (t) { ev.preventDefault(); wtClose(t); }
+  });
+  bar.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    const el = ev.target.closest('.wtab');
+    if (el) { ev.preventDefault(); el.click(); }
+  });
+  // Typing in the editor: keep the "unsaved" dot honest, without redrawing on every key.
+  let t = 0;
+  $('#view-editor').addEventListener('input', () => { clearTimeout(t); t = setTimeout(wtAdoptDoc, 500); });
+  window.addEventListener('beforeunload', () => { wtStash(); wt.editorKey = docKey(state.ctx); wtSave(); });
+}
+
+// ── page tabs in the preview ───────────────────────────────────────────────
+//
+// With more than one page, small tabs above the preview show one page at a
+// time ("All" shows them all). Printing always prints every page.
+
+function renderPageTabs(count) {
+  const box = $('#pageTabs');
+  if (!box) return;
+  if (state.previewPage != null && state.previewPage >= count) state.previewPage = null;
+  if (count < 2) { box.innerHTML = ''; box.hidden = true; state.previewPage = null; }
+  else {
+    box.hidden = false;
+    const p = state.previewPage;
+    box.innerHTML = '<button type="button" data-p="all" class="' + (p == null ? 'is-on' : '') + '">All</button>' +
+      Array.from({ length: count }, (_, n) =>
+        '<button type="button" data-p="' + n + '" class="' + (p === n ? 'is-on' : '') + '" title="Show page ' + (n + 1) + ' only">' +
+        'Page ' + (n + 1) + '</button>').join('');
+  }
+  $$('#page .page').forEach((el) => {
+    el.classList.toggle('is-off', state.previewPage != null && Number(el.dataset.page) !== state.previewPage);
+  });
+}
+
+function bindPageTabs() {
+  $('#pageTabs').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-p]');
+    if (!b) return;
+    state.previewPage = b.dataset.p === 'all' ? null : Number(b.dataset.p);
+    renderPageTabs($$('#page .page').length);
+    $('.preview-scroll').scrollTop = 0;
+    fitPreview();
+  });
+}
+
 // ── quick invoice ──────────────────────────────────────────────────────────
 
 function startQuickInvoice() {
+  wtStash();
   state.estimate = JSON.parse(JSON.stringify(state.blank));
   state.estimate.title = 'INVOICE';
   state.estimate.items = [blankItem(true)];
-  state.ctx = { jobId: null, kind: 'quick' };
+  state.ctx = newDraftCtx('quick');
   saveCtx();
   fillForm();
   showView('editor');
@@ -3684,11 +3967,7 @@ function bindJobs() {
     moveJob(d.id, d.from, col.dataset.col);
   });
   $('#btnNewJob').addEventListener('click', () => $('#btnNew').click());
-  $('#btnQuick').addEventListener('click', () => {
-    if (document.body.dataset.view === 'editor' &&
-      !confirm('Start a quick invoice? Unsaved changes will be lost.')) return;
-    startQuickInvoice();
-  });
+  $('#btnQuick').addEventListener('click', () => startQuickInvoice());
   $('#btnOpenWord').addEventListener('click', () => $('#fileInput').click());
 
   $('#jobDetail').addEventListener('change', (ev) => {
@@ -3987,6 +4266,7 @@ function bindCalendar() {
 
 function showView(name) {
   document.body.dataset.view = name;
+  if (name === 'editor') wtAdoptDoc(); else wtRender();
   updateTitle();
   $$('.view').forEach((v) => v.classList.toggle('is-active', v.id === 'view-' + name));
   $$('.tab').forEach((t) => t.classList.toggle('is-active', t.dataset.view === name));
@@ -4018,10 +4298,11 @@ function bindActions() {
   });
 
   $('#btnNew').addEventListener('click', () => {
-    if (!confirm('Start a new estimate? Unsaved changes will be lost.')) return;
+    // The document open now stays in its own tab — nothing is lost.
+    wtStash();
     state.estimate = JSON.parse(JSON.stringify(state.blank));
     state.estimate.items = [blankItem(true)];
-    state.ctx = { jobId: null, kind: 'estimate' };
+    state.ctx = newDraftCtx('estimate');
     saveCtx();
     fillForm();
     showView('editor');
@@ -4046,8 +4327,9 @@ function bindActions() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ data: btoa(bin) }),
       });
+      wtStash();
       state.estimate = est;
-      state.ctx = { jobId: null, kind: 'estimate' };
+      state.ctx = newDraftCtx('estimate');
       saveCtx();
       fillForm();
       showView('editor');
@@ -4069,6 +4351,7 @@ function bindActions() {
         state.saved = await api('estimates');
         renderSaved();
         renderPayments();
+        wtMarkSaved();
         toast(c.kind === 'quotation' ? 'Quotation saved to the job'
           : c.kind === 'extras' ? 'Extras bill saved to the job' : 'Invoice saved to the job');
       } catch (err) { toast(err.message, true); }
@@ -4100,6 +4383,7 @@ function bindActions() {
         renderCustomers();
         renderSaved();
         renderPayments();
+        wtMarkSaved();
         toast('Invoice made — the job is under Invoiced, ready for payments');
         return;
       }
@@ -4123,6 +4407,7 @@ function bindActions() {
           (r.inventoryAdded.length > 1 ? 's' : '') + ' added to inventory');
       }
       if (r.customer) bits.push('customer ' + r.customer.name + ' on file');
+      wtMarkSaved();
       toast(bits.join(' · '));
     } catch (err) { toast(err.message, true); }
   });
@@ -4235,6 +4520,8 @@ async function boot() {
   bindMoneyBoxes();
   bindLayout();
   bindResizers();
+  bindTabs();
+  bindPageTabs();
   $('#btnWaWeb').addEventListener('click', openWhatsAppWeb);
   bindWhatsAppSend();
   bindHistory();
@@ -4285,8 +4572,9 @@ async function boot() {
   } catch (_) {}
   // A context pointing at a job that no longer exists is dropped.
   if (state.ctx.jobId && !state.saved.some((x) => x.id === state.ctx.jobId)) {
-    state.ctx = { jobId: null, kind: 'estimate' };
+    state.ctx = newDraftCtx('estimate');
   }
+  wtLoad();
 
   renderInventory();
   renderCustomers();
