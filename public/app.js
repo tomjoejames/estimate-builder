@@ -1157,7 +1157,11 @@ function refresh() {
   $('#t-proLabel').textContent = 'Professional Charges @ ' + t.percent + '%';
   $('#t-grand').textContent = Calc.inr(t.grand);
   $('#t-discount').textContent = Calc.inr(t.discount);
-  $('#t-discountLabel').hidden = $('#t-discount').hidden = !(t.discount > 0);
+  $('#t-gross').textContent = Calc.inr(t.gross);
+  const disc = t.discount > 0;
+  $('#t-discountLabel').hidden = $('#t-discount').hidden = !disc;
+  $('#t-grossLabel').hidden = $('#t-gross').hidden = !disc;
+  $('#t-grandLabel').textContent = disc ? 'Total Amount Payable' : 'Grand Total';
 
   const proRow = state.estimate.professional && state.estimate.professional.enabled !== false;
   $('#t-proLabel').style.opacity = proRow ? '' : '0.4';
@@ -1371,7 +1375,7 @@ function layoutPages(e, o) {
 
   const TR = L.totalsRoles;
   const totalRow = (label, value, cls) => {
-    const grand = cls === 'row-grand';
+    const grand = /row-grand/.test(cls || '');
     const bodies = {};
     bodies[TR.label] = { html: esc(label), cls: 'label', style: pt(grand ? SZ.grandLabel : SZ.totalLabel) };
     bodies[TR.value] = { html: value, cls: grand ? 'value' : 'doc-money',
@@ -1384,8 +1388,13 @@ function layoutPages(e, o) {
   if (e.professional && e.professional.enabled !== false) {
     rows.push(totalRow('Professional Charges @ ' + t.percent + '%', Calc.inr(t.professional)));
   }
-  if (t.discount > 0) rows.push(totalRow('Less: Discount', Calc.inr(t.discount)));
-  rows.push(totalRow(L.grandLabel, Calc.inr(t.grand), 'row-grand'));
+  if (t.discount > 0) {
+    rows.push(totalRow(L.grandLabel, Calc.inr(t.gross)));
+    rows.push(totalRow('Less: Discount', Calc.inr(t.discount)));
+    rows.push(totalRow('Total Amount Payable (after discount)', Calc.inr(t.grand), 'row-grand row-payable'));
+  } else {
+    rows.push(totalRow(L.grandLabel, Calc.inr(t.grand), 'row-grand'));
+  }
   while (groups.length < rows.length) { groups.push('totals'); meta.push({ kind: 'totals' }); }
 
   // Signature: first line, then the seal, then the rest — as in the .docx.
@@ -2482,8 +2491,13 @@ function whatsappText(est) {
   if (est.professional && est.professional.enabled !== false) {
     lines.push('Professional Charges @ ' + t.percent + '%: ₹' + Calc.inr(t.professional));
   }
-  if (t.discount > 0) lines.push('Less: Discount: ₹' + Calc.inr(t.discount));
-  lines.push('*Grand Total: ₹' + Calc.inr(t.grand) + '*');
+  if (t.discount > 0) {
+    lines.push('Grand Total: ₹' + Calc.inr(t.gross));
+    lines.push('Less: Discount: ₹' + Calc.inr(t.discount));
+    lines.push('*Total Amount Payable: ₹' + Calc.inr(t.grand) + '*');
+  } else {
+    lines.push('*Grand Total: ₹' + Calc.inr(t.grand) + '*');
+  }
   if (p.paid > 0) {
     lines.push('');
     lines.push('Paid: ₹' + Calc.inr(p.paid));
