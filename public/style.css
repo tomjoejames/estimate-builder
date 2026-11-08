@@ -1791,3 +1791,64 @@ body[data-view="editor"] .not-editor { display: none; }
 }
 
 .bulk-bar[hidden] { display: none; }
+
+/* ── WhatsApp Web button ─────────────────────────────────────────────── */
+.btn-waweb { display: inline-flex; align-items: center; gap: 6px; color: #128c37; border-color: #25d366; font-weight: 600; }
+.btn-waweb:hover { background: #e8f8ee; border-color: #128c37; }
+.topbar > .btn-waweb { margin-left: auto; }
+.topbar > .btn-waweb ~ .actions { margin-left: 0; }
+
+/* ── adjustable columns ──────────────────────────────────────────────── */
+.resizer { display: none; }
+body.is-resizing, body.is-resizing * { cursor: col-resize !important; user-select: none !important; }
+@media (min-width: 1001px) {
+  .resizer {
+    display: block; position: relative; width: 10px; cursor: col-resize; touch-action: none;
+    background: transparent; z-index: 5; align-self: stretch;
+  }
+  .resizer::before {
+    content: ''; position: absolute; top: 0; bottom: 0; left: 4px; width: 2px; background: var(--line); transition: background .15s;
+  }
+  .resizer::after {
+    content: ''; position: absolute; top: 50%; left: 1px; width: 8px; height: 38px; margin-top: -19px;
+    border-radius: 4px; background: #c4ccd5; transition: background .15s;
+  }
+  .resizer:hover::before, .resizer.is-dragging::before,
+  .resizer:hover::after, .resizer.is-dragging::after { background: var(--accent); }
+
+  /* the writing page: form | divider | page */
+  .view.split.is-active { grid-template-columns: var(--w-editor, minmax(430px, 1fr)) 10px minmax(380px, 1fr); }
+  #view-editor > .pane-form { grid-column: 1; grid-row: 1; }
+  #view-editor > .resizer { grid-column: 2; grid-row: 1; }
+  #view-editor > .pane-preview { grid-column: 3; grid-row: 1; }
+}
+@media (min-width: 1100px) {
+  body.two-col #view-jobs.is-active { grid-template-columns: var(--w-jobs, 380px) 10px minmax(0, 1fr); }
+  body.two-col #jobsBoard { border-right: 0 !important; grid-column: 1; grid-row: 1; }
+  body.two-col #view-jobs > .resizer { grid-column: 2; grid-row: 1; }
+  body.two-col #jobDetail, body.two-col .job-empty { grid-column: 3; grid-row: 1; }
+
+  body.two-col #view-payments.is-active { grid-template-columns: minmax(0, 1fr) 10px var(--w-pay, 480px); }
+  body.two-col #view-payments > .card:last-child { grid-column: 1 !important; grid-row: 1; }
+  body.two-col #view-payments > .resizer { grid-column: 2; grid-row: 1; margin: 16px 0; }
+  body.two-col #view-payments > .card:nth-child(2) { grid-column: 3 !important; grid-row: 1; }
+}
+body:not(.two-col) #view-jobs > .resizer, body:not(.two-col) #view-payments > .resizer { display: none; }
+@media (min-width: 1101px) {
+  #view-calendar .card.wide { grid-template-columns: minmax(0, 1fr) 10px var(--w-cal, 290px); gap: 0 10px; }
+  #view-calendar .cal-head, #view-calendar .cal-grid { grid-column: 1; }
+  #view-calendar .card.wide > .resizer { grid-column: 2; grid-row: 1 / span 2; }
+  #view-calendar .cal-up-title, #view-calendar .cal-upcoming { grid-column: 3; }
+}
+@media (max-width: 1100px) { #view-calendar .resizer { display: none; } }
+
+/* On the writing page the top bar is full: WhatsApp Web shows as its icon. */
+body[data-view="editor"] .btn-waweb > span { display: none; }
+body[data-view="editor"] .btn-waweb { padding-left: 10px; padding-right: 10px; }
+
+/* Keep the top bar on one line on a laptop screen. */
+.topbar { gap: 12px; }
+.btn-layout .lay-txt { display: none; }
+.btn-layout { padding-left: 10px; padding-right: 10px; }
+/* Two columns: each stage box fills the list's width. */
+@media (min-width: 1100px) { body.two-col #jobsBoard .board { align-items: stretch; } }

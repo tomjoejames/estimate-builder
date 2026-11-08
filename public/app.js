@@ -3072,6 +3072,7 @@ const LAYOUT_KEY = 'estimate-builder-layout';
 function setLayout(two) {
   document.body.classList.toggle('two-col', two);
   $('#btnLayout .lay-txt').textContent = two ? '1 column' : '2 columns';
+  $('#btnLayout').title = two ? 'Show one column' : 'Show two columns side by side';
   $('#btnLayout').classList.toggle('is-two', two);
   try { localStorage.setItem(LAYOUT_KEY, two ? 'two' : 'one'); } catch (_) {}
 }
@@ -3085,6 +3086,96 @@ function bindLayout() {
     const b = ev.target.closest('[data-click]');
     if (b) $(b.dataset.click).click();
   });
+}
+
+// ── adjustable columns ─────────────────────────────────────────────────────
+//
+// Each divider sets one width (a CSS variable on its view) — the column to its
+// left or to its right. Dragged widths are remembered on this computer;
+// double-clicking a divider puts it back.
+
+const SIZE_KEY = 'estimate-builder-sizes';
+
+function loadSizes() {
+  try { return JSON.parse(localStorage.getItem(SIZE_KEY) || '{}') || {}; } catch (_) { return {}; }
+}
+
+function storeSize(key, px) {
+  const all = loadSizes();
+  if (px == null) delete all[key];
+  else all[key] = Math.round(px);
+  try { localStorage.setItem(SIZE_KEY, JSON.stringify(all)); } catch (_) {}
+}
+
+function applySize(rz, px) {
+  const host = rz.closest('.view');
+  const name = '--w-' + rz.dataset.key;
+  if (px == null) host.style.removeProperty(name);
+  else host.style.setProperty(name, Math.round(px) + 'px');
+  if (rz.dataset.key === 'editor') fitPreview();
+}
+
+function bindResizers() {
+  const sizes = loadSizes();
+  $$('.resizer').forEach((rz) => {
+    if (sizes[rz.dataset.key]) applySize(rz, sizes[rz.dataset.key]);
+    rz.addEventListener('pointerdown', (ev) => {
+      if (ev.button !== 0) return;
+      ev.preventDefault();
+      rz.setPointerCapture(ev.pointerId);
+      const box = rz.parentElement.getBoundingClientRect();
+      const min = Number(rz.dataset.min) || 200;
+      // Never squeeze the other side below 360px.
+      const max = Math.min(Number(rz.dataset.max) || 2000, box.width - 360);
+      document.body.classList.add('is-resizing');
+      rz.classList.add('is-dragging');
+      let last = null;
+      const move = (e) => {
+        const raw = rz.dataset.side === 'right' ? box.right - e.clientX : e.clientX - box.left;
+        last = Math.max(min, Math.min(max, raw));
+        applySize(rz, last);
+      };
+      const up = () => {
+        rz.removeEventListener('pointermove', move);
+        rz.removeEventListener('pointerup', up);
+        rz.removeEventListener('pointercancel', up);
+        document.body.classList.remove('is-resizing');
+        rz.classList.remove('is-dragging');
+        if (last != null) storeSize(rz.dataset.key, last);
+      };
+      rz.addEventListener('pointermove', move);
+      rz.addEventListener('pointerup', up);
+      rz.addEventListener('pointercancel', up);
+    });
+    rz.addEventListener('dblclick', () => {
+      applySize(rz, null);
+      storeSize(rz.dataset.key, null);
+    });
+  });
+}
+
+// ── WhatsApp Web, in a small window beside this one ───────────────────────
+//
+// WhatsApp Web refuses to be shown inside another page, so it opens as its own
+// small window down the right-hand side of the screen. Files can be dragged
+// into a chat there — from Downloads, Finder, or the browser's downloads list.
+
+let waWin = null;
+
+function openWhatsAppWeb() {
+  if (waWin && !waWin.closed) { waWin.focus(); return; }
+  const sw = screen.availWidth || 1440;
+  const sh = screen.availHeight || 900;
+  const w = Math.min(560, Math.round(sw * 0.4));
+  const left = (screen.availLeft || 0) + sw - w;
+  const top = screen.availTop || 0;
+  waWin = window.open('https://web.whatsapp.com/', 'ceo-whatsapp',
+    'popup=yes,width=' + w + ',height=' + sh + ',left=' + left + ',top=' + top);
+  if (!waWin) {
+    toast('The browser blocked the WhatsApp window — allow pop-ups for this site, then try again.', true);
+    return;
+  }
+  toast('WhatsApp Web is open on the right — drag the Word file into a chat');
 }
 
 // ── quick invoice ──────────────────────────────────────────────────────────
@@ -4143,6 +4234,8 @@ async function boot() {
   bindOneButtonCards();
   bindMoneyBoxes();
   bindLayout();
+  bindResizers();
+  $('#btnWaWeb').addEventListener('click', openWhatsAppWeb);
   bindWhatsAppSend();
   bindHistory();
   bindPageTools();
