@@ -269,6 +269,49 @@ test('page breaks, fills and fit-on-one-page produce a valid file', () => {
   assert.equal(Calc.totals(back).subtotal, Calc.totals(e).subtotal);
 });
 
+test('a blank "Total payable" row under the Grand Total is not a discount', () => {
+  // Older bills have the row with nothing in it; reading it as ₹0 payable
+  // once turned the whole bill into a discount.
+  const zip = require('../lib/zip');
+  const buf = docx.generate(sampleEstimate({ discount: 1500 }));
+  const entries = zip.unzip(buf);
+  const doc = entries.find((x) => x.name === 'word/document.xml');
+  // Blank out the payable figure, keep its label.
+  let xml = doc.data.toString('utf8');
+  xml = xml.replace(/26,000\.00/, '');
+  doc.data = Buffer.from(xml, 'utf8');
+  const back = docx.parse(zip.zip(entries.map((x) => ({ name: x.name, data: x.data }))));
+  assert.equal(back.discount || 0, 0);
+  assert.equal(Calc.totals(back).grand, 27500);
+});
+
+test('bills as typed: "--" professional charge means none; "1,000,00" means 1,000.00', () => {
+  const zip = require('../lib/zip');
+  const edit = (est, fn) => {
+    const entries = zip.unzip(docx.generate(est));
+    const doc = entries.find((x) => x.name === 'word/document.xml');
+    doc.data = Buffer.from(fn(doc.data.toString('utf8')), 'utf8');
+    return docx.parse(zip.zip(entries.map((x) => ({ name: x.name, data: x.data }))));
+  };
+  // Professional Charges @ 10%  --  -> not charged
+  const noPro = edit(sampleEstimate(), (xml) => xml.replace('2,500.00', '--'));
+  assert.equal(noPro.professional.enabled, false);
+  assert.equal(Calc.totals(noPro).grand, 25000);
+  // A line typed as "3,000,00"
+  const typo = edit(sampleEstimate({ items: [{ desc: 'Transportation', manualAmount: true, amount: 3000 }] }),
+    (xml) => xml.replace(/3,000\.00/, '3,000,00'));
+  assert.equal(Calc.lineAmount(typo.items.find((i) => i.desc === 'Transportation')), 3000);
+  // A dot where a comma goes: "27.500.00"-style typos in the Grand Total.
+  const dot = edit(sampleEstimate(), (xml) => xml.replace('3,000.00', '3.00,000.00'));
+  assert.equal(Calc.lineAmount(dot.items[1]), 300000);
+  // "Discounted Rate" under the Grand Total is the price after the discount.
+  const dr = edit(sampleEstimate({ discount: 2500 }), (xml) => xml.replace('Total Amount Payable (after discount)', 'Discounted Rate'));
+  assert.equal(dr.discount, 2500);
+  assert.equal(Calc.totals(dr).grand, 25000);
+  // The printed Grand Total is kept for checking.
+  assert.equal(docx.parse(docx.generate(sampleEstimate())).printedGrand, 27500);
+});
+
 const SAMPLES = path.join(__dirname, '..', 'samples');
 const sampleFiles = fs.existsSync(SAMPLES) ? fs.readdirSync(SAMPLES).filter((f) => f.endsWith('.docx')) : [];
 test('real estimates in samples/ round-trip unchanged', { skip: !sampleFiles.length && 'no samples/ folder' }, () => {
@@ -400,6 +443,34 @@ test('backup and restore: everything out, everything back, old data kept first',
   assert.equal(r.restored.estimates, 0);
   assert.equal(safety.length, 1, 'previous data kept before restoring');
   assert.equal(ok('GET', 'estimates').length, 0);
+});
+
+test('add from a file: new jobs and customers added, nothing here replaced, twice is harmless', () => {
+  const { ok, call, safety } = memoryApi();
+  // Already here: one job and the customer "Test Client".
+  const mine = ok('POST', 'estimates', { estimate: sampleEstimate({ customerName: 'Test Client' }) });
+  const before = ok('GET', 'estimates/' + mine.id);
+  const file = {
+    app: 'estimate-builder', version: 1,
+    customers: [{ id: 'cus_x1', name: 'test client' }, { id: 'cus_x2', name: 'New School' }],
+    estimates: [
+      Object.assign(sampleEstimate({ customerName: 'Test Client' }), { id: 'imp_1', customerId: 'cus_x1', createdAt: '2025-01-01' }),
+      Object.assign(sampleEstimate({ customerName: 'New School' }), { id: 'imp_2', customerId: 'cus_x2', createdAt: '2025-02-01' }),
+      Object.assign(sampleEstimate(), { id: mine.id, customerName: 'SHOULD NOT REPLACE' }),
+    ],
+  };
+  const r = ok('POST', 'merge', { backup: file });
+  assert.deepEqual([r.added.estimates, r.skipped.estimates, r.added.customers, r.skipped.customers], [2, 1, 1, 1]);
+  assert.equal(safety.length, 1, 'what was here is kept first');
+  assert.deepEqual(ok('GET', 'estimates/' + mine.id), before, 'the job already here is untouched');
+  const imp1 = ok('GET', 'estimates/imp_1');
+  const here = ok('GET', 'customers').find((c) => c.name === 'Test Client');
+  assert.equal(imp1.customerId, here.id, 'an incoming customer with a name already on file points at that one');
+  assert.equal(ok('GET', 'customers').length, 2);
+  const again = ok('POST', 'merge', { backup: file });
+  assert.equal(again.added.estimates, 0, 'adding the same file again adds nothing');
+  assert.equal(ok('GET', 'estimates').length, 3);
+  assert.equal(call('POST', 'merge', { backup: { app: 'nope' } }).status, 400);
 });
 
 // ── the code that ships ────────────────────────────────────────────────────

@@ -381,6 +381,12 @@
           <p class="hint">Replaces what is here with the backup. What is here now is saved first, in the
             same folder, in case you need it back.</p>
         </div>
+        <div>
+          <button type="button" class="btn btn-lg" id="btnMerge">Add from a file…</button>
+          <input type="file" id="mergeInput" accept=".json,application/json" hidden>
+          <p class="hint">Adds the jobs and customers in a file to what is here — nothing here is changed or
+            removed, and jobs already here are skipped, so adding the same file twice is harmless.</p>
+        </div>
       </div>
       <h2 class="cele-set-h">Writing help</h2>
       <label class="switch cele-set"><input type="checkbox" id="acToggle" checked>

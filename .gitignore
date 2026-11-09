@@ -15,3 +15,6 @@ web-dist/
 .claude/
 node_modules/
 .DS_Store
+
+# Customer bills dropped in for import: never commit.
+New Compressed (zipped) Folder/

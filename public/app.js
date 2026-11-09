@@ -5283,6 +5283,40 @@ function bindBackup() {
       toast('Backup downloaded');
     } catch (err) { toast(err.message, true); }
   });
+  $('#btnMerge').addEventListener('click', () => $('#mergeInput').click());
+  $('#mergeInput').addEventListener('change', async (ev) => {
+    const file = ev.target.files[0];
+    ev.target.value = '';
+    if (!file) return;
+    let backup;
+    try { backup = JSON.parse(await file.text()); } catch (_) {
+      toast('That file is not a backup (it isn’t JSON).', true);
+      return;
+    }
+    const n = (k) => (Array.isArray(backup[k]) ? backup[k].length : 0);
+    if (!confirm('Add what is in this file to what is here?\n\n' + n('estimates') + ' jobs, ' + n('customers') +
+      ' customers' + (backup.note ? '\n' + backup.note : '') +
+      '\n\nNothing here is changed or removed. Jobs already here are skipped.')) return;
+    const btn = $('#btnMerge');
+    btn.disabled = true;
+    btn.textContent = 'Adding…';
+    try {
+      const r = await api('merge', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ backup }),
+      });
+      // Online, give the database a moment to take everything before reloading.
+      if (window.cloudFlush) await window.cloudFlush();
+      alert('Added ' + r.added.estimates + ' jobs and ' + r.added.customers + ' customers.' +
+        (r.skipped.estimates ? '\n' + r.skipped.estimates + ' jobs were already here and were left as they are.' : '') +
+        (r.skipped.customers ? '\n' + r.skipped.customers + ' customers were already on file.' : '') +
+        '\n\nThe page will now reload.');
+      location.reload();
+    } catch (err) {
+      toast(err.message, true);
+      btn.disabled = false;
+      btn.textContent = 'Add from a file…';
+    }
+  });
   $('#btnRestore').addEventListener('click', () => $('#restoreInput').click());
   $('#restoreInput').addEventListener('change', async (ev) => {
     const file = ev.target.files[0];

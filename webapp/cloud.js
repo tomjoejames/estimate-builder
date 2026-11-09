@@ -189,6 +189,15 @@ async function flush() {
   }
 }
 
+// Saves run one after another; this resolves once every save asked for so far
+// (including one already under way) has reached the database.
+let inflight = Promise.resolve();
+function flushQueued() {
+  inflight = inflight.then(flush, flush);
+  return inflight;
+}
+window.cloudFlush = () => flushQueued();
+
 /** Keep up with changes made by someone else signed in elsewhere. */
 function listen() {
   onSnapshot(collection(db, 'jobs'), (snap) => {
@@ -240,8 +249,18 @@ async function startApp(user) {
     },
     keepSafety(snapshot) {
       const name = 'before-restore-' + new Date().toISOString().replace(/[:.]/g, '-');
-      setDoc(doc(db, 'backups', name), { json: JSON.stringify(snapshot), at: new Date().toISOString() });
-      return name + ' (kept in the database)';
+      // A database record holds at most 1 MB, so a big copy is kept in parts
+      // (name, name-part-2, …); join their "json" in order to read it back.
+      const json = JSON.stringify(snapshot);
+      const at = new Date().toISOString();
+      const SIZE = 700000;
+      const parts = Math.max(1, Math.ceil(json.length / SIZE));
+      for (let i = 0; i < parts; i++) {
+        setDoc(doc(db, 'backups', i ? name + '-part-' + (i + 1) : name),
+          { json: json.slice(i * SIZE, (i + 1) * SIZE), part: i + 1, of: parts, at })
+          .catch((err) => console.error('Safety copy not saved:', err));
+      }
+      return name + (parts > 1 ? ' (in ' + parts + ' parts)' : '') + ' (kept in the database)';
     },
     dataDir: 'Online — Firebase Cloud Firestore (Mumbai), project ' + config.projectId +
       '. Signed in as ' + user.email + '.',
@@ -260,7 +279,7 @@ async function startApp(user) {
       r = api.handle(method, route, body);
       // Wait for the database to confirm — unless the connection is down, in
       // which case Firestore keeps the change and sends it when it's back.
-      await Promise.race([flush(), new Promise((res) => setTimeout(res, 8000))]);
+      await Promise.race([flushQueued(), new Promise((res) => setTimeout(res, 8000))]);
     } catch (err) {
       r = { status: /permission/i.test(err && err.code) ? 403 : 400, json: { error: friendly(err) } };
     }
