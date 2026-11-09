@@ -2071,3 +2071,6 @@ body[data-view="editor"] .btn-waweb { padding-left: 10px; padding-right: 10px; }
   .celebrate, .cele-card, .cele-icon, .celebrate.is-out { animation: none; }
 }
 @media print { .celebrate, .confetti { display: none !important; } }
+
+/* Qty worked out from a size in the description ("6 x 3" → 18). */
+.item-row .qty.is-auto { background: #e9f6ee; border-color: #8fceaa; color: #1f6b40; font-weight: 600; }

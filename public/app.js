@@ -285,7 +285,8 @@ function renderItems() {
       // them can be bold, coloured or sized on their own.
       '<div class="desc rich" contenteditable="true" spellcheck="true" ' +
         'data-placeholder="Description of the service">' + editorHtml(item.desc, item.runs) + '</div>' +
-      '<input class="num qty" type="number" step="any" placeholder="0" value="' + (item.qty || '') + '">' +
+      '<input class="num qty' + (item.qtyAuto ? ' is-auto' : '') + '" type="number" step="any" placeholder="0" value="' + (item.qty || '') + '"' +
+        (item.qtyAuto ? ' title="Worked out from the size in the description — type here to change it"' : '') + '>' +
       '<input class="unit" placeholder="nos" value="' + esc(item.unit) + '">' +
       '<input class="num rate money" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="' + Calc.group(item.rate) + '">' +
       '<input class="num amount money' + (item.manualAmount ? ' is-manual' : '') + '" type="text" inputmode="decimal" autocomplete="off" ' +
@@ -795,14 +796,20 @@ function bindItems() {
     const t = ev.target;
     if (t.classList.contains('desc')) {
       syncRich(t);
+      sizeToQty(t.closest('.item-row'), item);
       syncRowAmount(t.closest('.item-row'), item);
+      refresh();
       return;
     } else if (t.classList.contains('qty')) {
       item.qty = Calc.num(t.value);
+      delete item.qtyAuto;   // typed by hand: the size in the description no longer sets it
+      t.classList.remove('is-auto');
+      t.removeAttribute('title');
       // An amount typed before the quantity, with no rate yet: work the rate out.
       if (item.manualAmount && !Calc.num(item.rate) && item.qty > 0) rateFromAmount(t.closest('.item-row'), item);
     } else if (t.classList.contains('unit')) {
       item.unit = t.value;
+      delete item.unitAuto;
     } else if (t.classList.contains('rate')) {
       item.rate = Calc.num(t.value);
       delete item.baseRate; // typing a rate makes it the real one again
@@ -910,6 +917,45 @@ function rateFromAmount(row, item) {
   if (r) r.value = Calc.group(item.rate);
   const a = row && row.querySelector('.amount');
   if (a) a.classList.toggle('is-manual', item.manualAmount);
+}
+
+/**
+ * "6 x 3" in a description: Qty becomes 18 and Unit "ft". Only fills a
+ * quantity or unit that is empty or was filled this way before — anything
+ * typed by hand is left alone. Take the size out and they clear again.
+ */
+function sizeToQty(row, item) {
+  if (!row || !item) return;
+  const size = Calc.sizeQty(item.desc);
+  const qtyBox = row.querySelector('.qty');
+  const unitBox = row.querySelector('.unit');
+  if (size) {
+    if (!Calc.num(item.qty) || item.qtyAuto) {
+      item.qty = size.qty;
+      item.qtyAuto = true;
+      if (qtyBox) {
+        qtyBox.value = size.qty;
+        qtyBox.classList.add('is-auto');
+        qtyBox.title = size.text + ' = ' + size.qty + ' — worked out from the description. Type here to change it.';
+      }
+    }
+    if (!String(item.unit || '').trim() || item.unitAuto) {
+      item.unit = 'ft';
+      item.unitAuto = true;
+      if (unitBox) unitBox.value = 'ft';
+    }
+  } else {
+    if (item.qtyAuto) {
+      item.qty = 0;
+      delete item.qtyAuto;
+      if (qtyBox) { qtyBox.value = ''; qtyBox.classList.remove('is-auto'); qtyBox.removeAttribute('title'); }
+    }
+    if (item.unitAuto) {
+      item.unit = '';
+      delete item.unitAuto;
+      if (unitBox) unitBox.value = '';
+    }
+  }
 }
 
 /** Keep a row's amount box in step with Qty × Rate while it is on auto. */

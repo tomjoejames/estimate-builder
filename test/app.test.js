@@ -67,6 +67,17 @@ test('reading typed amounts: commas, ₹ and spaces are ignored', () => {
   assert.equal(Calc.num(null), 0);
 });
 
+test('a size in the description multiplies out: 6 x 3 = 18', () => {
+  assert.deepEqual(Calc.sizeQty('LED wall 6 x 3'), { qty: 18, text: '6 x 3' });
+  assert.equal(Calc.sizeQty('LED WALL – P3 – 32X12').qty, 384);
+  assert.equal(Calc.sizeQty('Barricades 10 × 4 feet').qty, 40);
+  assert.equal(Calc.sizeQty('Stage 6.5 x 3').qty, 19.5);
+  assert.equal(Calc.sizeQty('Truss 20 x 10 x 2').qty, 400);
+  assert.equal(Calc.sizeQty('Platform 8 x 4, wings 6 x 3').qty, 18, 'the last size wins');
+  assert.equal(Calc.sizeQty('Sound system'), null);
+  assert.equal(Calc.sizeQty('Generator 125 KVA'), null);
+});
+
 test('line amounts and totals', () => {
   const e = sampleEstimate();
   assert.equal(Calc.lineAmount(e.items[1]), 3000);
