@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FF9500"/>
+      <stop offset="1" stop-color="#E8262E"/>
+    </linearGradient>
+  </defs>
+  <!-- bright square: stands out among blue and white tab icons -->
+  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
+  <!-- a document with a folded corner -->
+  <path d="M17 8h21l11 11v35a4 4 0 0 1-4 4H17a4 4 0 0 1-4-4V12a4 4 0 0 1 4-4z" fill="#fff"/>
+  <path d="M38 8v8a3 3 0 0 0 3 3h8z" fill="#FFC9A3"/>
+  <!-- its lines, and a total -->
+  <rect x="19" y="26" width="24" height="5" rx="2.5" fill="#F05A1E"/>
+  <rect x="19" y="35" width="24" height="5" rx="2.5" fill="#F05A1E"/>
+  <rect x="27" y="45" width="16" height="6" rx="3" fill="#0C6B8A"/>
+</svg>
