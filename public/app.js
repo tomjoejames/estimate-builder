@@ -3122,6 +3122,312 @@ function bindOneButtonCards() {
     .observe($('main'), { childList: true, subtree: true });
 }
 
+// ── spell check and autocorrect ────────────────────────────────────────────
+//
+// Spell check is the browser's own: red underlines, right-click for
+// suggestions. Autocorrect fixes known typing mistakes (lib/spell.js) the
+// moment a word is finished — "recieve " becomes "receive ". Backspace straight
+// after puts the word back and stops correcting it on this computer.
+
+const AC_KEY = 'estimate-builder-autocorrect';
+const AC_IGNORE_KEY = 'estimate-builder-autocorrect-ignore';
+// Boxes where words aren't prose: amounts, phones, dates, names of people.
+const NO_SPELL = 'input.money, input[type="number"], input[type="date"], input[type="time"], input[type="search"], ' +
+  'input[type="email"], input[type="checkbox"], input[type="radio"], .vpick-q, #f-refNo, #f-date, #f-phone, #f-customerName, ' +
+  '#f-contact, #nv-name, #nv-phone, #nv-cname, #nv-cphone, #nv-gpay, input.phone, input.vc-phone, input.vc-name, input.gpay, ' +
+  '.cus-row .name, .ven-row .name, #fileInput, #restoreInput';
+
+const spell = { last: null, ignore: null };
+
+function autocorrectOn() {
+  try { return localStorage.getItem(AC_KEY) !== 'off'; } catch (_) { return true; }
+}
+
+function spellIgnore() {
+  if (!spell.ignore) {
+    let list = [];
+    try { list = JSON.parse(localStorage.getItem(AC_IGNORE_KEY) || '[]'); } catch (_) {}
+    spell.ignore = new Set(Array.isArray(list) ? list : []);
+  }
+  return spell.ignore;
+}
+
+function isProseBox(el) {
+  if (!el || !el.matches) return false;
+  if (el.matches(NO_SPELL)) return false;
+  return el.isContentEditable || el.tagName === 'TEXTAREA' ||
+    (el.tagName === 'INPUT' && (!el.type || el.type === 'text'));
+}
+
+/** The word that ends just before position `end` in `text`. */
+function wordBefore(text, end) {
+  const m = text.slice(0, end).match(/[A-Za-z]+$/);
+  return m ? { word: m[0], start: end - m[0].length } : null;
+}
+
+function noteCorrection(el, info) {
+  spell.last = Object.assign({ el }, info);
+  toast('Corrected “' + info.from + '” → “' + info.to + '” · press Backspace to undo');
+}
+
+/** Called as each character goes in: on a space or punctuation, fix the word before it. */
+function autocorrectAfterInput(ev) {
+  const el = ev.target;
+  // One key at a time, or a phone keyboard dropping in a whole word and a space:
+  // either way it's the word just before the final space or punctuation.
+  if (!autocorrectOn() || ev.inputType !== 'insertText' || !ev.data || !/[\s.,;:!?)\]]$/.test(ev.data)) return;
+  if (!isProseBox(el)) return;
+  if (el.isContentEditable) {
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount || !sel.isCollapsed) return;
+    const node = sel.anchorNode;
+    if (!node || node.nodeType !== 3 || !el.contains(node)) return;
+    const caret = sel.anchorOffset;
+    const w = wordBefore(node.data, caret - 1);
+    const fix = w && Spell.correct(w.word, spellIgnore());
+    if (!fix) return;
+    const before = node.data;
+    node.data = before.slice(0, w.start) + fix + before.slice(caret - 1);
+    const at = caret + (fix.length - w.word.length);
+    sel.collapse(node, at);
+    noteCorrection(el, { node, before, after: node.data, caretBefore: caret, from: w.word, to: fix });
+  } else {
+    const caret = el.selectionStart;
+    if (caret == null) return;
+    const w = wordBefore(el.value, caret - 1);
+    const fix = w && Spell.correct(w.word, spellIgnore());
+    if (!fix) return;
+    const before = el.value;
+    el.value = before.slice(0, w.start) + fix + before.slice(caret - 1);
+    const at = caret + (fix.length - w.word.length);
+    el.setSelectionRange(at, at);
+    noteCorrection(el, { before, after: el.value, caretBefore: caret, from: w.word, to: fix });
+  }
+}
+
+/** Backspace straight after a correction: put the word back as typed. */
+function undoAutocorrect(ev) {
+  const l = spell.last;
+  if (!l) return;
+  if (ev.key !== 'Backspace' || ev.target !== l.el) { if (ev.key !== 'Shift') spell.last = null; return; }
+  spell.last = null;
+  if (l.node) {
+    if (l.node.data !== l.after) return;
+    ev.preventDefault();
+    l.node.data = l.before;
+    const sel = window.getSelection();
+    sel.collapse(l.node, Math.min(l.caretBefore, l.before.length));
+  } else {
+    if (l.el.value !== l.after) return;
+    ev.preventDefault();
+    l.el.value = l.before;
+    l.el.setSelectionRange(l.caretBefore, l.caretBefore);
+  }
+  spellIgnore().add(l.from.toLowerCase());
+  try { localStorage.setItem(AC_IGNORE_KEY, JSON.stringify([...spellIgnore()])); } catch (_) {}
+  l.el.dispatchEvent(new Event('input', { bubbles: true }));
+  toast('Kept “' + l.from + '” — it won’t be corrected again');
+}
+
+function bindSpelling() {
+  // Spell check on in prose boxes, off where red lines would only be noise.
+  document.addEventListener('focusin', (ev) => {
+    const el = ev.target;
+    if (!el.matches || !(el.isContentEditable || el.matches('input, textarea'))) return;
+    const prose = isProseBox(el);
+    if (el.spellcheck !== prose) el.spellcheck = prose;
+    if (prose && el.tagName !== 'INPUT') el.setAttribute('lang', 'en-IN');
+  });
+  // Capture phase: the fix is in place before the box's own listeners read it.
+  document.addEventListener('input', autocorrectAfterInput, true);
+  document.addEventListener('keydown', undoAutocorrect, true);
+  document.addEventListener('mousedown', () => { spell.last = null; }, true);
+  const tog = $('#acToggle');
+  if (tog) {
+    tog.checked = autocorrectOn();
+    tog.addEventListener('change', () => {
+      try { localStorage.setItem(AC_KEY, tog.checked ? 'on' : 'off'); } catch (_) {}
+      toast(tog.checked ? 'Autocorrect on' : 'Autocorrect off');
+    });
+  }
+}
+
+// ── autocomplete for names ─────────────────────────────────────────────────
+//
+// Typing in a name box offers what has been typed before: customers, events,
+// contact people, venues, and inventory items in a line's description. Pick
+// with the mouse, or ↑ ↓ and Enter. Esc closes. (Tab just moves on, so a new
+// name is never swapped for an old one by accident.)
+
+const AUTO = [
+  {
+    // Customer: picking one fills phone, address and contact too.
+    sel: '#f-customerName',
+    items: () => state.customers.filter((c) => c.name).map((c) => ({
+      label: c.name, sub: [c.phone, String(c.address || '').split('\n')[0]].filter(Boolean).join(' · '), id: c.id,
+    })),
+    pick: (el, it) => {
+      const sel = $('#pickCustomer');
+      sel.value = it.id;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    },
+  },
+  {
+    sel: '#f-eventName',
+    items: () => uniq(state.saved.map((s) => s.eventName)).map((label) => ({ label })),
+  },
+  {
+    sel: '#f-contact',
+    items: () => uniq(state.customers.map((c) => c.contact)).map((label) => ({ label })),
+  },
+  {
+    sel: '.s-venue',
+    items: () => uniq(state.saved.map((s) => s.schedule && s.schedule.venue)).map((label) => ({ label })),
+  },
+  {
+    // A line's description: inventory items, with their unit and rate.
+    sel: '#items .desc',
+    rich: true,
+    items: () => state.inventory.filter((x) => x.name).map((x) => ({
+      label: x.name, sub: [x.unit, x.rate ? '₹ ' + Calc.group(x.rate) : ''].filter(Boolean).join(' · '),
+    })),
+  },
+];
+
+function uniq(list) {
+  const seen = new Set();
+  const out = [];
+  for (const raw of list) {
+    const v = String(raw || '').trim();
+    if (!v || seen.has(v.toLowerCase())) continue;
+    seen.add(v.toLowerCase());
+    out.push(v);
+  }
+  return out;
+}
+
+const ac = { el: null, cfg: null, list: [], active: 0 };
+
+function acPop() {
+  let pop = $('#acPop');
+  if (!pop) {
+    pop = document.createElement('div');
+    pop.id = 'acPop';
+    pop.className = 'ac-pop';
+    pop.hidden = true;
+    pop.setAttribute('role', 'listbox');
+    document.body.appendChild(pop);
+  }
+  return pop;
+}
+
+function acText(el) {
+  return el.isContentEditable ? el.innerText.replace(/\n$/, '') : el.value;
+}
+
+/** Best matches: names starting with the text first, then any word starting with it, then containing it. */
+function acMatches(cfg, typed) {
+  const q = typed.trim().toLowerCase();
+  if (q.length < 2) return [];
+  const scored = [];
+  for (const it of cfg.items()) {
+    const l = it.label.toLowerCase();
+    if (l === q) return [];   // already exactly one of them
+    let s = -1;
+    if (l.startsWith(q)) s = 0;
+    else if ((' ' + l).includes(' ' + q)) s = 1;
+    else if (l.includes(q)) s = 2;
+    if (s >= 0) scored.push([s, it]);
+  }
+  return scored.sort((a, b) => a[0] - b[0] || a[1].label.localeCompare(b[1].label)).slice(0, 8).map((x) => x[1]);
+}
+
+function acShow(el, cfg) {
+  const text = acText(el);
+  if (cfg.rich && text.includes('\n')) { acClose(); return; }   // only the first line of a description
+  const list = acMatches(cfg, text);
+  if (!list.length) { acClose(); return; }
+  ac.el = el; ac.cfg = cfg; ac.list = list;
+  if (ac.active >= list.length) ac.active = 0;
+  const pop = acPop();
+  const q = text.trim().toLowerCase();
+  const mark = (s) => {
+    const i = s.toLowerCase().indexOf(q);
+    return i < 0 ? esc(s) : esc(s.slice(0, i)) + '<b>' + esc(s.slice(i, i + q.length)) + '</b>' + esc(s.slice(i + q.length));
+  };
+  pop.innerHTML = '<div class="ac-head">Suggestions — ↑ ↓ and Enter, or click</div>' + list.map((it, i) =>
+    '<div class="ac-item' + (i === ac.active ? ' is-active' : '') + '" data-i="' + i + '" role="option">' +
+    '<span>' + mark(it.label) + '</span>' + (it.sub ? '<small>' + esc(it.sub) + '</small>' : '') + '</div>').join('');
+  pop.hidden = false;
+  const r = el.getBoundingClientRect();
+  const w = Math.max(260, Math.min(480, r.width));
+  pop.style.width = w + 'px';
+  pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + 'px';
+  const h = pop.offsetHeight;
+  pop.style.top = (window.innerHeight - r.bottom > h + 8 ? r.bottom + 3 : Math.max(8, r.top - h - 3)) + 'px';
+}
+
+function acClose() {
+  const pop = $('#acPop');
+  if (pop) pop.hidden = true;
+  ac.el = null; ac.list = []; ac.active = 0;
+}
+
+function acChoose(i) {
+  const it = ac.list[i];
+  const el = ac.el;
+  const cfg = ac.cfg;
+  acClose();
+  if (!it || !el) return;
+  if (cfg.pick) { cfg.pick(el, it); return; }
+  if (el.isContentEditable) {
+    el.textContent = it.label;
+    const sel = window.getSelection();
+    sel.selectAllChildren(el);
+    sel.collapseToEnd();
+  } else {
+    el.value = it.label;
+  }
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+  el.focus();
+}
+
+function bindAutocomplete() {
+  const cfgFor = (el) => el && el.matches && AUTO.find((c) => el.matches(c.sel));
+  document.addEventListener('input', (ev) => {
+    const cfg = cfgFor(ev.target);
+    if (!cfg) return;
+    if (ev.inputType && !/^insert|^delete/.test(ev.inputType)) return;
+    ac.active = 0;
+    acShow(ev.target, cfg);
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (!ac.el || ev.target !== ac.el || acPop().hidden) return;
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      ac.active = (ac.active + (ev.key === 'ArrowDown' ? 1 : -1) + ac.list.length) % ac.list.length;
+      acShow(ac.el, ac.cfg);
+    } else if (ev.key === 'Enter') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      acChoose(ac.active);
+    } else if (ev.key === 'Escape') {
+      acClose();
+    }
+  }, true);
+  acPop().addEventListener('mousedown', (ev) => {
+    const it = ev.target.closest('.ac-item');
+    if (!it) return;
+    ev.preventDefault();
+    acChoose(Number(it.dataset.i));
+  });
+  document.addEventListener('focusout', (ev) => { if (ev.target === ac.el) setTimeout(acClose, 120); });
+  document.addEventListener('scroll', (ev) => { if (ac.el && !acPop().contains(ev.target)) acClose(); }, true);
+  // The browser's own remembered-values list would sit on top of ours.
+  document.addEventListener('focusin', (ev) => { if (cfgFor(ev.target) && ev.target.tagName === 'INPUT') ev.target.autocomplete = 'off'; });
+}
+
 // ── phone numbers: no +91, no spaces ───────────────────────────────────────
 //
 // Every phone box tidies itself as you type or paste: "+91 94441 67776"
@@ -4979,6 +5285,8 @@ async function boot() {
   bindOneButtonCards();
   bindMoneyBoxes();
   bindPhoneBoxes();
+  bindSpelling();
+  bindAutocomplete();
   bindLayout();
   bindResizers();
   bindTabs();

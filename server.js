@@ -192,7 +192,7 @@ const server = http.createServer((req, res) => {
 
   // calc.js is shared with the server so figures always agree; qr.js is shared
   // so a code can be drawn without a round trip.
-  if (url.pathname === '/lib/calc.js' || url.pathname === '/lib/qr.js' || url.pathname === '/lib/jobs.js') {
+  if (['/lib/calc.js', '/lib/qr.js', '/lib/jobs.js', '/lib/spell.js'].includes(url.pathname)) {
     return serveStatic(res, path.join(ROOT, 'lib'), path.basename(url.pathname));
   }
 

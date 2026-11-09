@@ -148,6 +148,24 @@ test('WhatsApp numbers and UPI links', () => {
   assert.match(link, /^upi:\/\/pay\?pa=shine%40okhdfc&pn=Shine&am=1500\.00&cu=INR&tn=CE%201900$/);
 });
 
+// ── autocorrect ────────────────────────────────────────────────────────────
+
+test('autocorrect fixes known mistakes and keeps the case they were typed in', () => {
+  const Spell = require('../lib/spell');
+  assert.equal(Spell.correct('recieve'), 'receive');
+  assert.equal(Spell.correct('Chiars'), 'Chairs');
+  assert.equal(Spell.correct('GENRATOR'), 'GENERATOR');
+  assert.equal(Spell.correct('quotaion'), 'quotation');
+  assert.equal(Spell.correct('chairs'), null, 'correct words are left alone');
+  assert.equal(Spell.correct('Spartan'), null, 'names it does not know are left alone');
+  assert.equal(Spell.correct('recieve', new Set(['recieve'])), null, 'a word put back is not corrected again');
+  // No entry may "correct" a word into itself, and every fix is a different word.
+  for (const [k, v] of Object.entries(Spell.FIXES)) {
+    assert.equal(k, k.toLowerCase(), k + ' is lower case');
+    assert.notEqual(k, v.toLowerCase(), k + ' changes something');
+  }
+});
+
 // ── jobs ───────────────────────────────────────────────────────────────────
 
 test('file names: number - client - date, extras marked', () => {
@@ -395,7 +413,7 @@ test('browser files parse, and the web build is up to date', () => {
   const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
   const app = fs.readFileSync(path.join(root, 'public/app.js'), 'utf8');
   // Every #id the script looks up exists in the page (ids made at run time excepted).
-  const madeAtRunTime = new Set(['vpickPop', 'measure', 'jobMove']);
+  const madeAtRunTime = new Set(['vpickPop', 'acPop', 'measure', 'jobMove']);
   const ids = new Set([...html.matchAll(/id="([^"]+)"/g)].map((m) => m[1]));
   const used = [...app.matchAll(/\$\('#([A-Za-z][\w-]*)'\)/g)].map((m) => m[1]);
   const missing = [...new Set(used)].filter((id) => !ids.has(id) && !madeAtRunTime.has(id));
