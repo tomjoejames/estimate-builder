@@ -4361,11 +4361,26 @@ function bindCelebrations() {
   }
 }
 
+// ── bill numbers ───────────────────────────────────────────────────────────
+//
+// A new document gets the next number (from 1706 up), worked out from every
+// job saved so far and any new document still open in a tab — so two new
+// documents never start with the same number. The box stays editable.
+
+function nextRef() {
+  const refs = state.saved.map((s) => s.refNo);
+  for (const t of wt.tabs) if (t.type === 'doc' && t.est && !(t.ctx && t.ctx.jobId)) refs.push(t.est.refNo);
+  if (state.estimate && !(state.ctx && state.ctx.jobId)) refs.push(state.estimate.refNo);
+  return Jobs.billRef(Jobs.nextBillNumber(refs));
+}
+
 // ── quick invoice ──────────────────────────────────────────────────────────
 
 function startQuickInvoice() {
   wtStash();
+  const ref = nextRef();
   state.estimate = JSON.parse(JSON.stringify(state.blank));
+  state.estimate.refNo = ref;
   state.estimate.title = 'INVOICE';
   state.estimate.items = [blankItem(true)];
   state.ctx = newDraftCtx('quick');
@@ -5325,7 +5340,9 @@ function bindActions() {
   $('#btnNew').addEventListener('click', () => {
     // The document open now stays in its own tab — nothing is lost.
     wtStash();
+    const ref = nextRef();
     state.estimate = JSON.parse(JSON.stringify(state.blank));
+    state.estimate.refNo = ref;
     state.estimate.items = [blankItem(true)];
     state.ctx = newDraftCtx('estimate');
     saveCtx();

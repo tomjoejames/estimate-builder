@@ -176,6 +176,15 @@ test('file names: number - client - date, extras marked', () => {
   assert.ok(!/[\\/:*?"<>|]/.test(Jobs.docName({ refNo: '1/2', customerName: 'A/B: C?' })));
 });
 
+test('bill numbers: next after the highest used, never below 1706', () => {
+  assert.equal(Jobs.nextBillNumber([]), 1706);
+  assert.equal(Jobs.nextBillNumber(['CE 1428 /2025', 'CE 1702/2026', '']), 1706, 'older numbers: start at 1706');
+  assert.equal(Jobs.nextBillNumber(['CE 1706 / 2026', 'CE 1709 /2026', 'CE 1650']), 1710);
+  assert.equal(Jobs.nextBillNumber(['CE 000/ 22', 'no number']), 1706);
+  assert.equal(Jobs.billNumber('CE 1647 /2026'), 1647);
+  assert.equal(Jobs.billRef(1706, new Date('2026-11-09')), 'CE 1706 / 2026');
+});
+
 test('reading event dates', () => {
   assert.equal(Jobs.guessDate('24th & 25th July 2026'), '2026-07-24');
   assert.equal(Jobs.guessDate('12-09-2026'), '2026-09-12');
