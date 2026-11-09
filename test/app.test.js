@@ -122,6 +122,20 @@ test('payment status', () => {
   assert.equal(full.balance, 0);
 });
 
+test('phone boxes: +91 and spaces removed, UPI ids left alone', () => {
+  assert.equal(Calc.cleanPhone('+91 94441 67776'), '9444167776');
+  assert.equal(Calc.cleanPhone('+91-94441-67776'), '9444167776');
+  assert.equal(Calc.cleanPhone('0091 9444167776'), '9444167776');
+  assert.equal(Calc.cleanPhone('919444167776'), '9444167776');
+  assert.equal(Calc.cleanPhone('94441 67776'), '9444167776');
+  assert.equal(Calc.cleanPhone('044 2345 6789'), '04423456789', 'landline keeps its 0');
+  assert.equal(Calc.cleanPhone('+9'), '+9', 'half-typed +91 is left until complete');
+  assert.equal(Calc.cleanPhone('+91'), '');
+  assert.equal(Calc.cleanPhone('shine@okhdfc'), 'shine@okhdfc');
+  assert.equal(Calc.cleanPhone(''), '');
+  assert.equal(Calc.waNumber(Calc.cleanPhone('+91 94441 67776')), '919444167776', 'WhatsApp still gets the 91');
+});
+
 test('WhatsApp numbers and UPI links', () => {
   assert.equal(Calc.waNumber('94441 67776'), '919444167776');
   assert.equal(Calc.waNumber('+91 94441-67776'), '919444167776');

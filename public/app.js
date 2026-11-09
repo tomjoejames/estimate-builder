@@ -1718,7 +1718,7 @@ function renderCustomers() {
     const wa = Calc.waValid(c.phone);
     row.innerHTML =
       '<input class="name" placeholder="School or company name" value="' + esc(c.name) + '">' +
-      '<input class="phone" placeholder="94441 67776" value="' + esc(c.phone || '') + '">' +
+      '<input class="phone" placeholder="9444167776" inputmode="tel" value="' + esc(c.phone || '') + '">' +
       '<input class="contact" placeholder="Mr. John - Admin" value="' + esc(c.contact || '') + '">' +
       // A textarea, not an input — addresses are multi-line and an input would
       // silently flatten them into one run-on line on the next edit.
@@ -1834,7 +1834,7 @@ function renderVendors() {
       '<input class="name" placeholder="Vendor name" value="' + esc(v.name) + '">' +
       '<input class="service" list="vendor-services" placeholder="What they supply" value="' + esc(v.service || '') + '">' +
       '<input class="category" list="vendor-cats" placeholder="Category" value="' + esc(v.category || '') + '">' +
-      '<input class="phone" placeholder="94441 67776" value="' + esc(v.phone || '') + '">' +
+      '<input class="phone" placeholder="9444167776" inputmode="tel" value="' + esc(v.phone || '') + '">' +
       '<span class="gpay-wrap">' +
         '<input class="gpay" placeholder="Number or UPI id" value="' + esc(v.gpay || '') + '">' +
         '<button type="button" class="copy" title="Show a QR code for this number">QR</button>' +
@@ -3120,6 +3120,42 @@ function bindOneButtonCards() {
   let t = 0;
   new MutationObserver(() => { clearTimeout(t); t = setTimeout(markOneButtonCards, 60); })
     .observe($('main'), { childList: true, subtree: true });
+}
+
+// ── phone numbers: no +91, no spaces ───────────────────────────────────────
+//
+// Every phone box tidies itself as you type or paste: "+91 94441 67776"
+// becomes "9444167776". WhatsApp links add the 91 back on their own.
+
+const PHONE_BOXES = '#f-phone, #nv-phone, #nv-cphone, #nv-gpay, input.phone, input.vc-phone, input.gpay';
+
+function tidyPhoneBox(box) {
+  const before = box.value;
+  const after = Calc.cleanPhone(before);
+  if (after === before) return false;
+  // Keep the cursor after the same digit it was after.
+  const at = box.selectionStart == null ? before.length : box.selectionStart;
+  const digitsBefore = Calc.cleanPhone(before.slice(0, at)).length;
+  box.value = after;
+  try { box.setSelectionRange(digitsBefore, digitsBefore); } catch (_) {}
+  return true;
+}
+
+function bindPhoneBoxes() {
+  document.addEventListener('input', (ev) => {
+    const t = ev.target;
+    if (!t.matches || !t.matches(PHONE_BOXES)) return;
+    // Capture phase: this runs before the box's own listeners, so they only
+    // ever see the tidied number.
+    tidyPhoneBox(t);
+  }, true);
+  document.addEventListener('focusout', (ev) => {
+    const t = ev.target;
+    if (t.matches && t.matches(PHONE_BOXES) && tidyPhoneBox(t)) {
+      t.dispatchEvent(new Event('input', { bubbles: true }));
+      t.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  });
 }
 
 // ── amounts with Indian commas ─────────────────────────────────────────────
@@ -4942,6 +4978,7 @@ async function boot() {
   bindBulk();
   bindOneButtonCards();
   bindMoneyBoxes();
+  bindPhoneBoxes();
   bindLayout();
   bindResizers();
   bindTabs();
