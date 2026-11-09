@@ -2311,7 +2311,7 @@ function bindVendorDialog() {
         refreshVendorSelects();
         renderVendors();
         renderInventory();
-        if (state.job) renderJob();
+        if (state.job && !state.jobDirty) renderJob();
         toast(v.name + ' saved');
         closeVendorDialog(state.vendors.find((x) => x.id === v.id) || v);
       } catch (err) { Object.assign(v, old); toast(err.message, true); }
@@ -3087,6 +3087,8 @@ function fmtDate(isoDate) {
 }
 
 function showBoard() {
+  state.jobDirty = false;
+  hideSaveBar();
   state.job = null;
   $('#jobDetail').hidden = true;
   $('#jobsBoard').hidden = false;
@@ -3095,6 +3097,9 @@ function showBoard() {
 }
 
 async function openJob(id, scrollTo) {
+  // The same job refreshing itself mustn't wipe what's being edited.
+  if (state.jobDirty && state.job && state.job.id === id && !scrollTo) return;
+  if (state.jobDirty && !(await settleJobEdits())) return;
   try {
     state.job = await api('estimates/' + id);
     $('#jobsBoard').hidden = true;
@@ -4421,6 +4426,8 @@ function renderJob() {
   const wasOpen = host.dataset.job === job.id
     ? new Set($$('#jobDetail details[open]').map((d) => d.dataset.step)) : new Set();
   host.dataset.job = job.id;
+  state.jobDirty = false;
+  hideSaveBar();
   noteJobMilestone(job);
   const st = Jobs.steps(job, state.vendors);
   const isDone = (k) => st.list.find((x) => x.key === k).done;
@@ -4485,7 +4492,7 @@ function renderJob() {
     conf = '<p class="step-ok">Confirmed' + (when ? ' on ' + esc(when) : '') + '.' +
       (job.invoice ? '' : ' <button type="button" class="linkish" data-act="unconfirm">Undo</button>') + '</p>' +
       '<h5 class="sub-h">Date &amp; venue</h5>' + schedForm +
-      '<div class="step-actions"><button type="button" class="btn" data-act="save-schedule">Save date &amp; venue</button>' +
+      '<div class="step-actions">' +
       (sc.date ? '<button type="button" class="btn" data-act="show-calendar">See it on the calendar</button>' : '') + '</div>';
     conf += '<h5 class="sub-h">What to book</h5>';
     if (!job.checklist || !job.checklist.length) {
@@ -4516,7 +4523,7 @@ function renderJob() {
           const nc = job.checklist.filter(Jobs.isCancelled).length;
           return nc ? '<span class="chk-cancelled-n">' + nc + ' cancelled — not counted</span>' : '';
         })() + '</div>' +
-        '<div class="step-actions"><span class="step-note inline">Changes save by themselves.</span>' +
+        '<div class="step-actions"><span class="step-note inline">Press <b>Save changes</b> (below) to keep what you change here.</span>' +
         '<button type="button" class="btn" data-act="make-checklist">Refresh from quotation</button>' +
         '<button type="button" class="btn" data-act="print-checklist">Print</button></div>';
       if (ledger.length) {
@@ -4600,6 +4607,102 @@ function renderJob() {
 }
 
 /** Read the checklist rows back out of the job page. */
+// ── saving the job page ────────────────────────────────────────────────────
+
+function markJobDirty() {
+  if (!state.job) return;
+  state.jobDirty = true;
+  const bar = $('#jobSaveBar');
+  bar.hidden = false;
+  requestAnimationFrame(() => bar.classList.add('is-up'));
+  refreshJobFigures();
+}
+
+function hideSaveBar() {
+  const bar = $('#jobSaveBar');
+  bar.classList.remove('is-up');
+  bar.hidden = true;
+}
+
+/** Margin and vendor figures under the booking list, from what's on the page. */
+function refreshJobFigures() {
+  const foot = $('#jobDetail .chk-foot');
+  if (!foot || !state.job) return;
+  const m = Jobs.margin(Object.assign({}, state.job, { checklist: checklistFromPage() }));
+  const bs = foot.querySelectorAll('b');
+  if (bs.length >= 3) {
+    bs[1].textContent = Calc.inr(m.cost);
+    bs[2].textContent = Calc.inr(m.margin);
+    bs[2].className = m.margin < 0 ? 'neg' : 'pos';
+  }
+}
+
+/** Save everything changed on the job page: date & venue, and the booking list. */
+async function saveJobEdits() {
+  if (!state.job || !state.jobDirty) return true;
+  const id = state.job.id;
+  const d = $('#jobDetail');
+  const bar = $('#jobSaveBar');
+  const btn = bar.querySelector('.js-save');
+  btn.disabled = true;
+  btn.textContent = 'Saving…';
+  try {
+    let job = state.job;
+    const dateBox = d.querySelector('.s-date');
+    if (dateBox && Jobs.isConfirmed(job)) {
+      const date = dateBox.value;
+      if (!date) { toast('Enter the event date before saving.', true); dateBox.focus(); return false; }
+      const sched = {
+        date, endDate: d.querySelector('.s-end').value,
+        start: d.querySelector('.s-start').value, end: d.querySelector('.s-finish').value,
+        venue: d.querySelector('.s-venue').value,
+      };
+      const was = job.schedule || {};
+      if (['date', 'endDate', 'start', 'end', 'venue'].some((k) => String(was[k] || '') !== String(sched[k] || ''))) {
+        job = await api('estimates/' + id + '/schedule', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ schedule: Object.assign({}, was, sched) }),
+        });
+      }
+    }
+    if (d.querySelector('.chk-row')) {
+      job = await api('estimates/' + id + '/checklist', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ checklist: checklistFromPage() }),
+      });
+    }
+    state.job = job;
+    state.jobDirty = false;
+    hideSaveBar();
+    renderJob();
+    reloadJobs().catch(() => {});
+    toast('Changes saved');
+    return true;
+  } catch (err) {
+    toast(err.message, true);
+    return false;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Save changes';
+  }
+}
+
+function discardJobEdits() {
+  state.jobDirty = false;
+  hideSaveBar();
+  renderJob();
+  toast('Changes discarded');
+}
+
+/** Leaving the job with unsaved changes: save them, or let them go. */
+async function settleJobEdits() {
+  if (!state.jobDirty) return true;
+  if (confirm('This job has changes that are not saved.\n\nOK — save them\nCancel — discard them')) return saveJobEdits();
+  state.jobDirty = false;
+  hideSaveBar();
+  return true;
+}
+
 function checklistFromPage() {
   const rows = JSON.parse(JSON.stringify(state.job.checklist || []));
   $$('#jobDetail .chk-row').forEach((el) => {
@@ -4876,23 +4979,27 @@ function bindJobs() {
     moveJob(state.job.id, from, to);
   });
 
-  // The booking list saves itself: a vendor or status picked is kept at once.
-  let chkTimer = 0;
-  $('#jobDetail').addEventListener('change', (ev) => {
-    if (!ev.target.closest('.chk-row') || !state.job || ev.target.classList.contains('bulk-tick')) return;
-    const redraw = ev.target.classList.contains('c-vendor') || ev.target.classList.contains('c-status');
-    clearTimeout(chkTimer);
-    chkTimer = setTimeout(async () => {
-      try {
-        const job = await api('estimates/' + state.job.id + '/checklist', {
-          method: 'PUT', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ checklist: checklistFromPage() }),
-        });
-        state.job = job;
-        if (redraw) renderJob();
-        toast('Saved');
-      } catch (err) { toast(err.message, true); }
-    }, 150);
+  // Changes on the job page wait for "Save changes" (or Discard) in the bar.
+  const onJobEdit = (ev) => {
+    const t = ev.target;
+    if (!state.job || t.classList.contains('bulk-tick') || t.classList.contains('bulk-all') ||
+      t.classList.contains('bulk-vendor') || t.id === 'jobMove') return;
+    const inList = t.closest('.chk-row');
+    const inSched = t.closest('.sched');
+    if (!inList && !(inSched && Jobs.isConfirmed(state.job))) return;
+    if (inList && t.classList.contains('c-status')) {
+      inList.className = inList.className.replace(/\bstatus-\S+/, 'status-' + t.value.toLowerCase());
+    }
+    markJobDirty();
+  };
+  $('#jobDetail').addEventListener('input', onJobEdit);
+  $('#jobDetail').addEventListener('change', onJobEdit);
+  $('#jobSaveBar').addEventListener('click', async (ev) => {
+    if (ev.target.closest('.js-save')) await saveJobEdits();
+    else if (ev.target.closest('.js-discard')) discardJobEdits();
+  });
+  window.addEventListener('beforeunload', (ev) => {
+    if (state.jobDirty) { ev.preventDefault(); ev.returnValue = ''; }
   });
 
   $('#jobDetail').addEventListener('click', async (ev) => {
@@ -4905,7 +5012,12 @@ function bindJobs() {
     }
     const b = ev.target.closest('[data-act]');
     if (!b || !state.job) return;
-    if (b.dataset.act === 'back') { showBoard(); $('#view-jobs').scrollTop = 0; return; }
+    if (b.dataset.act === 'back') {
+      if (!(await settleJobEdits())) return;
+      showBoard(); $('#view-jobs').scrollTop = 0; return;
+    }
+    // Anything else on the page acts on the saved job — so save what's pending first.
+    if (state.jobDirty && !(await saveJobEdits())) return;
     const job = state.job;
     const id = job.id;
     const post = (path, body, method) => api('estimates/' + id + path, {
@@ -5163,6 +5275,9 @@ function bindCalendar() {
 // ── views & top-bar actions ────────────────────────────────────────────────
 
 function showView(name) {
+  if (state.jobDirty && name !== 'jobs' && !confirm('This job has changes that are not saved.\n\nOK — leave them unsaved for now\nCancel — stay and save')) return;
+  if (name !== 'jobs') hideSaveBar();
+  else if (state.jobDirty) $('#jobSaveBar').hidden = false;
   document.body.dataset.view = name;
   if (name === 'editor') wtAdoptDoc(); else wtRender();
   updateTitle();
