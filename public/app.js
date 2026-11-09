@@ -267,6 +267,7 @@ function renderItems() {
   let serial = 0;
 
   state.estimate.items.forEach((item, i) => {
+    if (!sizeSeen.has(item)) sizeSeen.set(item, sizeKey(item.desc));
     const n = item.numbered !== false ? String(++serial) : '—';
     if (item.pageBreak && i > 0) {
       const tag = document.createElement('div');
@@ -919,30 +920,56 @@ function rateFromAmount(row, item) {
   if (a) a.classList.toggle('is-manual', item.manualAmount);
 }
 
+// The size each line showed last, so a line is only updated when its size
+// actually changes — editing other words in "LED WALL 32 X 12" leaves a
+// quantity set on purpose alone. Kept beside the items, not in them, so it
+// never ends up in a saved document.
+const sizeSeen = new WeakMap();
+
+function sizeKey(desc) {
+  const s = Calc.sizeQty(desc);
+  return s ? s.text.replace(/\s+/g, '').toLowerCase() : '';
+}
+
 /**
- * "6 x 3" in a description: Qty becomes 18 and Unit "ft". Only fills a
- * quantity or unit that is empty or was filled this way before — anything
- * typed by hand is left alone. Take the size out and they clear again.
+ * A size in a description sets the line: "28 x 10" -> Qty 280, Unit ft, and
+ * the amount follows. Typing or changing the size updates the line even if it
+ * already had figures in; a unit that is already in feet (sqft, ft) is kept.
+ * Take the size out and a quantity it filled in is cleared again.
  */
 function sizeToQty(row, item) {
   if (!row || !item) return;
   const size = Calc.sizeQty(item.desc);
+  const key = sizeKey(item.desc);
+  const was = sizeSeen.has(item) ? sizeSeen.get(item) : '';
+  if (key === was) return;            // the size didn't change: nothing to do
+  sizeSeen.set(item, key);
   const qtyBox = row.querySelector('.qty');
   const unitBox = row.querySelector('.unit');
+  const amountBox = row.querySelector('.amount');
   if (size) {
-    if (!Calc.num(item.qty) || item.qtyAuto) {
-      item.qty = size.qty;
-      item.qtyAuto = true;
-      if (qtyBox) {
-        qtyBox.value = size.qty;
-        qtyBox.classList.add('is-auto');
-        qtyBox.title = size.text + ' = ' + size.qty + ' — worked out from the description. Type here to change it.';
-      }
+    item.qty = size.qty;
+    item.qtyAuto = true;
+    if (qtyBox) {
+      qtyBox.value = size.qty;
+      qtyBox.classList.add('is-auto');
+      qtyBox.title = size.text + ' = ' + size.qty + ' — worked out from the description. Type here to change it.';
     }
-    if (!String(item.unit || '').trim() || item.unitAuto) {
+    // ft, feet, sqft, sq ft, rft: already in feet, so keep it.
+    if (!/\b(ft|feet|foot|sqft|sq\.?\s*ft|rft)\b/i.test(String(item.unit || ''))) {
       item.unit = 'ft';
       item.unitAuto = true;
       if (unitBox) unitBox.value = 'ft';
+    }
+    // The amount follows the new quantity: from the rate if there is one;
+    // a lump sum typed with no rate stays, and the rate is worked out from it.
+    if (item.manualAmount) {
+      if (Calc.num(item.rate) > 0) {
+        item.manualAmount = false;
+        if (amountBox) amountBox.classList.remove('is-manual');
+      } else {
+        rateFromAmount(row, item);
+      }
     }
   } else {
     if (item.qtyAuto) {
