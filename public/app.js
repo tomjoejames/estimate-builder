@@ -2970,11 +2970,18 @@ function renderSaved() {
     [s.client, s.eventName, s.refNo, s.eventDate].some((x) => String(x || '').toLowerCase().includes(q))) &&
     (!only || only(s)));
   renderKpis();
+  const thisMonth = todayIso().slice(0, 7);
+  const olderDone = state.saved.filter((s) => s.column === 'done' && finishedMonth(s) < thisMonth).length;
   host.innerHTML = Jobs.COLUMNS.map((col) => {
-    const cards = list.filter((s) => (s.column || 'estimate') === col.key);
+    // Completed: only this month's, unless searching — the rest are in History.
+    const cards = list.filter((s) => (s.column || 'estimate') === col.key &&
+      (col.key !== 'done' || q || finishedMonth(s) >= thisMonth));
     return '<div class="board-col col-' + col.key + '" data-col="' + col.key + '">' +
       '<div class="board-col-head"><b>' + esc(col.label) + '</b><span class="count">' + cards.length + '</span>' +
-      '<small>' + esc(col.hint) + '</small></div>' +
+      '<small>' + esc(col.key === 'done' && !q ? 'Finished this month' : col.hint) + '</small>' +
+      (col.key === 'done' && olderDone && !q
+        ? '<button type="button" class="linkish hist-link" data-view-go="history">History — ' + olderDone + ' older job' +
+          (olderDone > 1 ? 's' : '') + ' →</button>' : '') + '</div>' +
       (cards.length ? cards.map((s) => {
         const when = s.schedule && s.schedule.date ? fmtDate(s.schedule.date) : (s.eventDate || '');
         const n = nextAction(s);
@@ -2993,10 +3000,77 @@ function renderSaved() {
       }).join('') : '<p class="board-empty">' + (q || only ? 'No match' : 'None') + '</p>') +
       '</div>';
   }).join('');
+  renderHistory();
   if (!state.saved.length) {
     host.insertAdjacentHTML('afterbegin', '<p class="board-intro">No jobs yet. Press <b>+ New estimate</b>, ' +
       'write it, and press <b>Save</b> — it appears here as a job.</p>');
   }
+}
+
+/**
+ * The month a completed job finished in (YYYY-MM): the later of its event date
+ * and its last payment — so work wrapped up this month stays on the board.
+ */
+function finishedMonth(s) {
+  const dates = [(s.schedule && s.schedule.date) || '']
+    .concat((s.payments || []).map((p) => String(p.date || '')))
+    .filter((d) => /^\d{4}-\d{2}/.test(d));
+  if (!dates.length) return String(s.savedAt || '').slice(0, 7);
+  return dates.sort().pop().slice(0, 7);
+}
+
+// ── history: completed jobs from before this month ─────────────────────────
+
+function renderHistory() {
+  const host = $('#histList');
+  if (!host) return;
+  const thisMonth = todayIso().slice(0, 7);
+  const all = state.saved.filter((s) => s.column === 'done' && finishedMonth(s) < thisMonth);
+  // Years to pick from.
+  const years = [...new Set(all.map((s) => finishedMonth(s).slice(0, 4)))].sort().reverse();
+  const ysel = $('#histYear');
+  const want = state.histYear && years.includes(state.histYear) ? state.histYear : '';
+  ysel.innerHTML = '<option value="">All years</option>' + years.map((y) => '<option' + (y === want ? ' selected' : '') + '>' + y + '</option>').join('');
+  const q = String(state.histSearch || '').trim().toLowerCase();
+  const list = all.filter((s) => (!want || finishedMonth(s).startsWith(want)) &&
+    (!q || [s.client, s.eventName, s.refNo, s.eventDate].some((x) => String(x || '').toLowerCase().includes(q))));
+  const total = list.reduce((a, s) => a + (Number(s.grand) || 0), 0);
+  $('#histSum').innerHTML = '<div><span>Jobs</span><b>' + list.length + '</b></div>' +
+    '<div><span>Billed &amp; paid</span><b>' + Calc.inr(total) + '</b></div>' +
+    (list.length ? '<div><span>Customers</span><b>' + new Set(list.map((s) => s.client)).size + '</b></div>' : '');
+  if (!list.length) {
+    host.innerHTML = '<p class="empty">' + (all.length ? 'Nothing matches.' : 'Nothing here yet — completed jobs move here when their month is over.') + '</p>';
+    return;
+  }
+  const byMonth = {};
+  for (const s of list) (byMonth[finishedMonth(s)] = byMonth[finishedMonth(s)] || []).push(s);
+  host.innerHTML = Object.keys(byMonth).sort().reverse().map((m) => {
+    const rows = byMonth[m].sort((a, b) => finishedMonth(b).localeCompare(finishedMonth(a)) ||
+      String((b.schedule && b.schedule.date) || '').localeCompare(String((a.schedule && a.schedule.date) || '')));
+    const sum = rows.reduce((a, s) => a + (Number(s.grand) || 0), 0);
+    const label = new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+    return '<section class="hist-month"><h3><span>' + esc(label) + '</span><small>' + rows.length + ' job' +
+      (rows.length > 1 ? 's' : '') + ' · ' + Calc.inr(sum) + '</small></h3>' +
+      rows.map((s) => '<button type="button" class="hist-row" data-id="' + esc(s.id) + '">' +
+        '<span class="h-date">' + esc(s.schedule && s.schedule.date ? fmtDate(s.schedule.date) : (s.eventDate || '')) + '</span>' +
+        '<span class="h-who"><b>' + esc(s.client || 'Untitled') + '</b><small>' + esc([s.eventName, s.refNo].filter(Boolean).join(' · ')) + '</small></span>' +
+        '<span class="h-amt">₹ ' + Calc.inr(s.grand) + '</span></button>').join('') + '</section>';
+  }).join('');
+}
+
+function bindHistory() {
+  $('#histSearch').addEventListener('input', (ev) => { state.histSearch = ev.target.value; renderHistory(); });
+  $('#histYear').addEventListener('change', (ev) => { state.histYear = ev.target.value; renderHistory(); });
+  $('#histList').addEventListener('click', (ev) => {
+    const r = ev.target.closest('.hist-row');
+    if (!r) return;
+    showView('jobs');
+    openJob(r.dataset.id);
+  });
+  document.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-view-go]');
+    if (b) showView(b.dataset.viewGo);
+  });
 }
 
 /** Today as YYYY-MM-DD, in local time. */
@@ -5095,7 +5169,7 @@ function showView(name) {
   $$('.view').forEach((v) => v.classList.toggle('is-active', v.id === 'view-' + name));
   $$('.tab').forEach((t) => t.classList.toggle('is-active', t.dataset.view === name));
   if (name === 'editor') requestAnimationFrame(fitPreview);
-  if (name === 'jobs' || name === 'payments' || name === 'calendar') {
+  if (name === 'jobs' || name === 'payments' || name === 'calendar' || name === 'history') {
     api('estimates')
       .then((list) => {
         state.saved = list;
@@ -5382,6 +5456,7 @@ async function boot() {
   bindLayout();
   bindResizers();
   bindTabs();
+  bindHistory();
   bindCelebrations();
   bindPageTabs();
   $('#btnWaWeb').addEventListener('click', openWhatsAppWeb);

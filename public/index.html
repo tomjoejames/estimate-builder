@@ -25,6 +25,7 @@
     <button type="button" class="tab" data-view="editor">Write<span class="long"> document</span></button>
     <button type="button" class="tab" data-view="calendar">Calendar</button>
     <button type="button" class="tab" data-view="payments">Payments</button>
+    <button type="button" class="tab" data-view="history">History</button>
     <span class="tab-gap" aria-hidden="true"></span>
     <button type="button" class="tab tab-minor" data-view="customers">Customers</button>
     <button type="button" class="tab tab-minor" data-view="vendors">Vendors</button>
@@ -343,6 +344,20 @@
   </section>
 
   <!-- ─────────────────────────────  CALENDAR  ─────────────────────────── -->
+  <!-- ─────────────────────────────  HISTORY  ──────────────────────────── -->
+  <section class="view" id="view-history">
+    <div class="card wide">
+      <div class="hist-top">
+        <h2>History <span class="hint">Completed jobs from before this month — paid in full, vendors settled</span></h2>
+        <span class="spacer"></span>
+        <select id="histYear" aria-label="Year"></select>
+        <input type="search" id="histSearch" class="board-search" placeholder="Find a customer, event or ref…">
+      </div>
+      <div class="hist-sum" id="histSum"></div>
+      <div id="histList"></div>
+    </div>
+  </section>
+
   <section class="view" id="view-calendar">
     <div class="card wide">
       <div class="cal-head">

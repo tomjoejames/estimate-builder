@@ -2088,3 +2088,33 @@ body[data-view="editor"] .btn-waweb { padding-left: 10px; padding-right: 10px; }
 .ac-item small { font-size: 12px; color: var(--muted); }
 .ac-item:hover, .ac-item.is-active { background: #eef7fa; }
 .ac-item.is-active { box-shadow: inset 3px 0 0 var(--accent); }
+
+/* ── history ─────────────────────────────────────────────────────────── */
+#view-history { overflow: auto; }
+.hist-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.hist-top h2 { margin: 0; }
+.hist-top select { width: auto; margin: 0; }
+.hist-top .board-search { width: 280px; margin: 0; }
+.hist-sum { display: flex; gap: 26px; flex-wrap: wrap; padding: 12px 14px; margin-bottom: 14px; background: var(--bg); border-radius: 8px; }
+.hist-sum div { display: flex; flex-direction: column; gap: 2px; }
+.hist-sum span { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.hist-sum b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.hist-month { margin: 0 0 18px; }
+.hist-month h3 { display: flex; align-items: baseline; gap: 10px; margin: 0 0 6px; padding-bottom: 6px; border-bottom: 2px solid var(--line); font-size: 16px; }
+.hist-month h3 small { color: var(--muted); font-weight: 500; font-size: 13px; }
+.hist-row {
+  display: grid; grid-template-columns: 120px minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%;
+  text-align: left; font: inherit; color: var(--ink); background: #fff; border: 0; border-bottom: 1px solid #eef1f5;
+  padding: 9px 6px; cursor: pointer; border-radius: 6px;
+}
+.hist-row:hover { background: #eef7fa; }
+.h-date { color: var(--muted); font-size: 13.5px; }
+.h-who b { display: block; font-size: 14.5px; }
+.h-who small { color: var(--muted); font-size: 12.5px; }
+.h-amt { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hist-link { display: block; grid-column: 1 / -1; margin-top: 4px; font-size: 13px; text-align: left; }
+@media (max-width: 700px) {
+  .hist-top .board-search { width: 100%; }
+  .hist-row { grid-template-columns: 1fr auto; }
+  .h-date { grid-column: 1 / -1; font-size: 12.5px; }
+}
