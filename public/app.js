@@ -2072,6 +2072,32 @@ function vendorPicker(cls, selected) {
 
 const vp = { input: null, btn: null, items: [], active: 0 };
 
+/**
+ * Put a drop-down under the box it belongs to (or above, if there's no room
+ * below). Uses the visible area, so a phone keyboard taking half the screen
+ * is allowed for. Returns false when the box has scrolled out of sight.
+ */
+function placePop(pop, anchor, minW, maxW) {
+  const r = anchor.getBoundingClientRect();
+  const vv = window.visualViewport;
+  const viewH = vv ? vv.height + vv.offsetTop : window.innerHeight;
+  if (r.bottom < 0 || r.top > viewH) return false;
+  // Also gone if it has scrolled out of its own panel (e.g. up under the top bar).
+  for (let p = anchor.parentElement; p && p !== document.body; p = p.parentElement) {
+    const oy = getComputedStyle(p).overflowY;
+    if (oy !== 'auto' && oy !== 'scroll') continue;
+    const pr = p.getBoundingClientRect();
+    if (r.bottom < pr.top + 4 || r.top > pr.bottom - 4) return false;
+  }
+  const w = Math.max(minW, Math.min(maxW || 9999, r.width));
+  pop.style.width = w + 'px';
+  pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + 'px';
+  const h = pop.offsetHeight;
+  const below = viewH - r.bottom > h + 8 || r.top < h + 8;
+  pop.style.top = (below ? r.bottom + 4 : Math.max(8, r.top - h - 4)) + 'px';
+  return true;
+}
+
 function vpickPop() {
   let pop = $('#vpickPop');
   if (!pop) {
@@ -2126,14 +2152,9 @@ function openVpick(btn) {
   pop.querySelector('.vpick-q').value = '';
   pop.hidden = false;
   renderVpickList();
-  const r = btn.getBoundingClientRect();
-  const w = Math.max(280, r.width);
-  const h = pop.offsetHeight;
-  const below = window.innerHeight - r.bottom > h + 12;
-  pop.style.width = w + 'px';
-  pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + 'px';
-  pop.style.top = (below ? r.bottom + 4 : Math.max(8, r.top - h - 4)) + 'px';
-  pop.querySelector('.vpick-q').focus();
+  placePop(pop, btn, 280);
+  // preventScroll: focusing the search box mustn't jump the page about.
+  pop.querySelector('.vpick-q').focus({ preventScroll: true });
 }
 
 function closeVpick() {
@@ -2207,9 +2228,15 @@ function bindVendorPicker() {
     ev.preventDefault();
     chooseVpick(Number(it.dataset.i));
   });
-  document.addEventListener('scroll', (ev) => {
-    if (!pop.hidden && !pop.contains(ev.target)) closeVpick();
-  }, true);
+  // When the page scrolls (or a phone keyboard opens), the list moves with
+  // its button; it only closes once the button has gone off screen.
+  const follow = (ev) => {
+    if (pop.hidden || !vp.btn || (ev && ev.target && pop.contains(ev.target))) return;
+    if (!document.contains(vp.btn) || !placePop(pop, vp.btn, 280)) closeVpick();
+  };
+  document.addEventListener('scroll', follow, true);
+  window.addEventListener('resize', () => follow());
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', () => follow());
 }
 
 /** Rebuild every vendor dropdown on screen, keeping what each has chosen. */
@@ -3359,12 +3386,7 @@ function acShow(el, cfg) {
     '<div class="ac-item' + (i === ac.active ? ' is-active' : '') + '" data-i="' + i + '" role="option">' +
     '<span>' + mark(it.label) + '</span>' + (it.sub ? '<small>' + esc(it.sub) + '</small>' : '') + '</div>').join('');
   pop.hidden = false;
-  const r = el.getBoundingClientRect();
-  const w = Math.max(260, Math.min(480, r.width));
-  pop.style.width = w + 'px';
-  pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + 'px';
-  const h = pop.offsetHeight;
-  pop.style.top = (window.innerHeight - r.bottom > h + 8 ? r.bottom + 3 : Math.max(8, r.top - h - 3)) + 'px';
+  if (!placePop(pop, el, 260, 480)) acClose();
 }
 
 function acClose() {
@@ -3423,7 +3445,16 @@ function bindAutocomplete() {
     acChoose(Number(it.dataset.i));
   });
   document.addEventListener('focusout', (ev) => { if (ev.target === ac.el) setTimeout(acClose, 120); });
-  document.addEventListener('scroll', (ev) => { if (ac.el && !acPop().contains(ev.target)) acClose(); }, true);
+  // Scrolling (or a phone keyboard opening) moves the list with its box
+  // rather than closing it; it closes only once the box is off screen.
+  const follow = (ev) => {
+    const pop = acPop();
+    if (!ac.el || pop.hidden || (ev && ev.target && pop.contains(ev.target))) return;
+    if (!document.contains(ac.el) || !placePop(pop, ac.el, 260, 480)) acClose();
+  };
+  document.addEventListener('scroll', follow, true);
+  window.addEventListener('resize', () => follow());
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', () => follow());
   // The browser's own remembered-values list would sit on top of ours.
   document.addEventListener('focusin', (ev) => { if (cfgFor(ev.target) && ev.target.tagName === 'INPUT') ev.target.autocomplete = 'off'; });
 }
