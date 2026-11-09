@@ -153,6 +153,18 @@ function bindForm() {
     refresh();
   });
   $('#f-notes').addEventListener('input', (ev) => syncRich(ev.target));
+  // Put the standard terms (the ones new documents start with) into this document.
+  $('#btnStdNotes').addEventListener('click', () => {
+    const std = state.blank && state.blank.notes;
+    if (!std) return;
+    if (String(state.estimate.notes || '').trim() === std.trim()) { toast('These notes are already the standard text'); return; }
+    if (!confirm('Replace the notes on this document with the standard text?\n\n' + std)) return;
+    state.estimate.notes = std;
+    delete state.estimate.notesRuns;
+    $('#f-notes').innerHTML = editorHtml(std, null);
+    refresh();
+    toast('Standard text in — Save to keep it');
+  });
   $('#f-headline').addEventListener('input', (ev) => syncRich(ev.target));
 
   // Editing the name or phone by hand detaches the document from the picked

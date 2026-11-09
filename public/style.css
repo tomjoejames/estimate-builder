@@ -2135,3 +2135,6 @@ body[data-view="editor"] .btn-waweb { padding-left: 10px; padding-right: 10px; }
 .job-savebar .js-save { min-width: 132px; font-weight: 700; }
 @media (prefers-reduced-motion: reduce) { .job-savebar { transition: none; } }
 @media print { .job-savebar { display: none !important; } }
+
+.notes-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.notes-head .linkish { font-size: 13px; }
